@@ -45,7 +45,7 @@ export async function renderCanvasWatermark(
   // 2. Compute badge parameters proportional to image size
   const label = watermarkLabel.trim() || DEFAULT_WATERMARK_FALLBACK;
   const baseFontSize = Math.max(14, Math.round(height * 0.022));
-  ctx.font = `600 ${baseFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+  ctx.font = `600 ${baseFontSize}px system-ui, -apple-system, sans-serif`;
 
   const textMetrics = ctx.measureText(label);
   const textWidth = textMetrics.width;
@@ -120,7 +120,7 @@ export async function renderCanvasWatermark(
 
   // 5. Draw Author Label Text
   ctx.save();
-  ctx.font = `600 ${baseFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+  ctx.font = `600 ${baseFontSize}px system-ui, -apple-system, sans-serif`;
   ctx.fillStyle = '#ffffff';
   ctx.textBaseline = 'middle';
   ctx.fillText(

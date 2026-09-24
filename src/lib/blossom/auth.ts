@@ -28,10 +28,25 @@ export function encodeBase64(str: string): string {
 }
 
 /**
- * Decodes a Base64 string into a UTF-8 string across all JavaScript runtimes.
+ * Encodes a UTF-8 string into RFC 4648 Base64URL format without padding.
+ * Strictly compliant with BUD-11 Nostr authorization headers.
+ */
+export function encodeBase64Url(str: string): string {
+  return encodeBase64(str)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+/**
+ * Decodes a Base64 or Base64URL string into a UTF-8 string across all JavaScript runtimes.
  */
 export function decodeBase64(b64: string): string {
-  const binary = atob(b64);
+  let normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const padLength = (4 - (normalized.length % 4)) % 4;
+  normalized += '='.repeat(padLength);
+
+  const binary = atob(normalized);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
@@ -73,13 +88,6 @@ export function createBlossomAuthEventTemplate(
     }
   }
 
-  if (params.url) {
-    const sanitizedUrl = sanitizeUrl(params.url);
-    if (sanitizedUrl) {
-      tags.push(['u', sanitizedUrl]);
-    }
-  }
-
   const defaultContent =
     verb === 'upload'
       ? 'Upload blob'
@@ -98,7 +106,7 @@ export function createBlossomAuthEventTemplate(
 }
 
 /**
- * Generates an HTTP `Authorization: Nostr <base64>` header token for Blossom requests (Kind 24242).
+ * Generates an HTTP `Authorization: Nostr <base64url>` header token for Blossom requests (Kind 24242 BUD-11).
  */
 export async function generateBlossomAuthHeader(
   params: BlossomAuthParams,
@@ -122,9 +130,9 @@ export async function generateBlossomAuthHeader(
   }
 
   const serialized = JSON.stringify(signedEvent);
-  const base64 = encodeBase64(serialized);
+  const base64Url = encodeBase64Url(serialized);
 
-  return `Nostr ${base64}`;
+  return `Nostr ${base64Url}`;
 }
 
 /**

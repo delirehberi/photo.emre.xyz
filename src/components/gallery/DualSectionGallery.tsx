@@ -437,17 +437,17 @@ function DualSectionGalleryContent({
       </div>
 
       {/* Album Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-zinc-200 bg-white p-6 sm:p-8 shadow-xs">
+      <div className="relative overflow-hidden rounded-xl border border-stone-200 bg-white p-6 sm:p-8 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-3 min-w-0 flex-1">
             {/* Category Tags */}
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant="outline"
-                className="border-amber-500/30 bg-amber-50 text-amber-900 hover:bg-amber-100/80 text-xs font-semibold"
+                className="border-amber-500/30 bg-amber-50 text-amber-900 text-xs font-mono uppercase tracking-wider"
               >
                 <ShieldCheck className="w-3.5 h-3.5 mr-1 text-amber-600" />
-                Nostr Etkinlik Albümü
+                Nostr Event Album
               </Badge>
 
               {currentAlbum.tags
@@ -456,28 +456,28 @@ function DualSectionGalleryContent({
                   <Badge
                     key={tag}
                     variant="outline"
-                    className="text-xs font-normal text-zinc-600 border-zinc-200"
+                    className="text-xs font-mono text-stone-600 border-stone-200"
                   >
                     #{tag}
                   </Badge>
                 ))}
             </div>
 
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-zinc-900 tracking-tight">
+            <h1 className="font-serif text-3xl sm:text-5xl font-bold text-stone-900 tracking-tight">
               {currentAlbum.title}
             </h1>
 
             {currentAlbum.summary && (
-              <p className="text-sm sm:text-base text-zinc-600 max-w-2xl leading-relaxed">
+              <p className="text-sm sm:text-base text-stone-600 max-w-2xl leading-relaxed font-sans">
                 {currentAlbum.summary}
               </p>
             )}
 
             {/* Event Dates & Location */}
-            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-500 pt-1">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-stone-500 font-mono pt-1">
               {formattedStartDate && (
                 <span className="flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                  <Calendar className="w-3.5 h-3.5 text-stone-400" />
                   {formattedStartDate}
                 </span>
               )}

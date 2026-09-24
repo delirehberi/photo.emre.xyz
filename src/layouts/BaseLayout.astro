@@ -139,12 +139,12 @@ const websiteSchema = {
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:wght@400&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
   </head>
   <body
-    class="min-h-screen bg-zinc-50 text-zinc-900 font-sans antialiased selection:bg-amber-500/20 selection:text-amber-900"
+    class="min-h-screen bg-[#faf9f5] text-stone-900 font-sans antialiased selection:bg-amber-500/20 selection:text-amber-900 flex flex-col"
   >
     <div class="relative flex min-h-screen flex-col">
       <slot name="header" />
@@ -152,70 +152,117 @@ const websiteSchema = {
         <slot />
       </main>
       <footer
-        class="border-t border-zinc-200 bg-white py-8 text-center text-xs text-zinc-500"
+        class="border-t border-stone-200/80 bg-stone-900 text-stone-300 py-12 text-xs"
       >
-        <div class="container mx-auto px-4 space-y-1.5">
-          <p class="font-medium text-zinc-700">
-            {
-              lang === 'en' ? (
-                <>
-                  Phoem &bull; A{' '}
-                  <a
-                    href="https://nostr.org.tr"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-amber-700 hover:text-amber-800 underline underline-offset-2 font-semibold"
-                  >
-                    nostr.org.tr
-                  </a>{' '}
-                  project &bull; Nostr &bull; Blossom Media
-                </>
-              ) : (
-                <>
-                  Phoem &bull; Bir{' '}
-                  <a
-                    href="https://nostr.org.tr"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="text-amber-700 hover:text-amber-800 underline underline-offset-2 font-semibold"
-                  >
-                    nostr.org.tr
-                  </a>{' '}
-                  projesidir &bull; Nostr &bull; Blossom Medya
-                </>
-              )
-            }
-          </p>
-          <p class="text-zinc-500">
-            {
-              lang === 'en'
-                ? 'Open-source, censorship-resistant and sovereign community photo album platform.'
-                : 'Açık kaynaklı, sansürsüz ve bağımsız topluluk fotoğraf albümü platformu.'
-            }
-          </p>
+        <div class="container mx-auto px-4 sm:px-6">
           <div
-            class="flex flex-wrap justify-center items-center gap-x-3 gap-y-1 text-xs text-zinc-500 pt-1 font-medium"
+            class="flex flex-col md:flex-row items-start md:items-center justify-between gap-8 pb-8 border-b border-stone-800"
           >
-            <a
-              href={policyHref}
-              class="hover:text-amber-700 underline underline-offset-2 transition-colors"
+            <div class="space-y-2 max-w-md">
+              <div class="flex items-center gap-2">
+                <span class="font-serif text-2xl text-stone-100 tracking-tight"
+                  >Phoem</span
+                >
+                <span
+                  class="text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded bg-stone-800 text-amber-400 border border-stone-700"
+                  >Sovereign</span
+                >
+              </div>
+              <p class="text-stone-400 text-xs leading-relaxed">
+                {
+                  lang === 'en'
+                    ? 'Open-source, censorship-resistant and decentralized event photo album platform powered by Nostr & Blossom.'
+                    : 'Nostr ve Blossom altyapısıyla güçlendirilmiş açık kaynaklı, sansüre dayanıklı ve egemen etkinlik albüm platformu.'
+                }
+              </p>
+            </div>
+            <div
+              class="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 font-mono text-xs"
             >
-              {t.footer.policy}
-            </a>
-            <span class="text-zinc-300">&bull;</span>
-            <a
-              href={deleteRequestHref}
-              class="hover:text-amber-700 underline underline-offset-2 transition-colors"
-            >
-              {t.footer.deleteRequest}
-            </a>
-            <span class="text-zinc-300">&bull;</span>
-            <a
-              href={contactHref}
-              class="hover:text-amber-700 underline underline-offset-2 transition-colors"
-            >
-              {t.nav.contact}
-            </a>
+              <a
+                href="https://nostr.org.tr"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 text-stone-300 hover:text-amber-400 transition-colors group"
+              >
+                <span>nostr.org.tr</span>
+                <span
+                  class="text-stone-600 group-hover:text-amber-400 transition-colors"
+                  >↗</span
+                >
+              </a>
+              <span class="hidden sm:inline text-stone-700">/</span>
+              <a
+                href="https://github.com/nostr-turkiye/phoem"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 text-stone-300 hover:text-amber-400 transition-colors group"
+              >
+                <span>GitHub</span>
+                <span
+                  class="text-stone-600 group-hover:text-amber-400 transition-colors"
+                  >↗</span
+                >
+              </a>
+            </div>
+          </div>
+
+          <div
+            class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-stone-400"
+          >
+            <p class="text-[11px] font-mono">
+              {
+                lang === 'en' ? (
+                  <>
+                    A{' '}
+                    <a
+                      href="https://nostr.org.tr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-stone-200 hover:text-amber-400 underline underline-offset-2"
+                    >
+                      nostr.org.tr
+                    </a>{' '}
+                    community project
+                  </>
+                ) : (
+                  <>
+                    Bir{' '}
+                    <a
+                      href="https://nostr.org.tr"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-stone-200 hover:text-amber-400 underline underline-offset-2"
+                    >
+                      nostr.org.tr
+                    </a>{' '}
+                    topluluk projesidir
+                  </>
+                )
+              }
+            </p>
+            <div class="flex flex-wrap items-center gap-4 text-[11px]">
+              <a
+                href={policyHref}
+                class="hover:text-stone-100 transition-colors"
+              >
+                {t.footer.policy}
+              </a>
+              <span class="text-stone-700">&bull;</span>
+              <a
+                href={deleteRequestHref}
+                class="hover:text-stone-100 transition-colors"
+              >
+                {t.footer.deleteRequest}
+              </a>
+              <span class="text-stone-700">&bull;</span>
+              <a
+                href={contactHref}
+                class="hover:text-stone-100 transition-colors"
+              >
+                {t.nav.contact}
+              </a>
+            </div>
           </div>
         </div>
       </footer>

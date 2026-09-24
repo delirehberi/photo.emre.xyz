@@ -150,16 +150,18 @@ function OrgProfileContent({
       </div>
 
       {/* Organization Hero Profile Card */}
-      <div className="relative overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
+      <div className="relative overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
         {/* Banner */}
-        <div className="h-44 sm:h-56 w-full bg-gradient-to-r from-amber-500/20 via-orange-400/20 to-amber-600/20 relative overflow-hidden">
-          {org.banner && (
+        <div className="h-44 sm:h-56 w-full bg-stone-900 relative overflow-hidden">
+          {org.banner ? (
             <img
               src={org.banner}
               alt={org.displayName || org.name}
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover opacity-80"
               loading="lazy"
             />
+          ) : (
+            <div className="h-full w-full bg-gradient-to-r from-stone-900 via-stone-850 to-stone-950" />
           )}
         </div>
 
@@ -172,10 +174,10 @@ function OrgProfileContent({
                   <img
                     src={org.picture}
                     alt={org.displayName || org.name}
-                    className="h-24 w-24 sm:h-32 sm:w-32 rounded-2xl border-4 border-white object-cover shadow-md bg-white"
+                    className="h-24 w-24 sm:h-32 sm:w-32 rounded-xl border-4 border-white object-cover shadow-md bg-white"
                   />
                 ) : (
-                  <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-2xl border-4 border-white bg-zinc-100 text-zinc-500 shadow-md">
+                  <div className="flex h-24 w-24 sm:h-32 sm:w-32 items-center justify-center rounded-xl border-4 border-white bg-stone-100 text-stone-500 shadow-md">
                     <Building2 className="h-10 w-10 sm:h-12 sm:w-12" />
                   </div>
                 )}
@@ -183,17 +185,20 @@ function OrgProfileContent({
 
               <div className="space-y-1 pb-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl sm:text-3xl font-extrabold text-zinc-900 tracking-tight">
+                  <h1 className="font-serif text-2xl sm:text-4xl font-bold text-stone-900 tracking-tight">
                     {org.displayName || org.name}
                   </h1>
                   {org.nip05 && (
-                    <Badge variant="official" className="text-xs gap-1">
+                    <Badge
+                      variant="official"
+                      className="text-xs font-mono gap-1"
+                    >
                       <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
                       <span>{org.nip05}</span>
                     </Badge>
                   )}
                 </div>
-                <p className="font-mono text-xs text-zinc-400">
+                <p className="font-mono text-xs text-stone-400">
                   {npub.slice(0, 16)}...{npub.slice(-8)}
                 </p>
               </div>
@@ -207,7 +212,7 @@ function OrgProfileContent({
 
           {/* About Text */}
           {org.about && (
-            <p className="text-sm text-zinc-600 max-w-3xl leading-relaxed mt-2 mb-6 whitespace-pre-line">
+            <p className="text-sm text-stone-600 max-w-3xl leading-relaxed mt-2 mb-6 whitespace-pre-line font-sans">
               {org.about}
             </p>
           )}

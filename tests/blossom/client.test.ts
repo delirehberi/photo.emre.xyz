@@ -133,12 +133,75 @@ describe('BlossomClient', () => {
       return new Response(null, { status: 200 });
     });
 
-    const success = await client.deleteBlob('test-sha', {
+    const success = await client.deleteBlob('a'.repeat(64), {
       privateKey: secretKey,
     });
 
     expect(success).toBe(true);
     expect(capturedMethod).toBe('DELETE');
     expect(capturedAuth).toMatch(/^Nostr /);
+  });
+
+  it('uploadBlob automatically falls back to NIP-98 when server returns 401 on BUD-11', async () => {
+    const testData = new Uint8Array([10, 20, 30]);
+    const mockResponse = {
+      url: `${serverUrl}/${'f'.repeat(64)}`,
+      sha256: 'f'.repeat(64),
+      size: 3,
+      type: 'image/png',
+      uploaded: 1234567890,
+    };
+
+    const authHeaders: string[] = [];
+    vi.spyOn(globalThis, 'fetch')
+      // First attempt: Server rejects BUD-11 (Kind 24242) with 401
+      .mockImplementationOnce(async (_url, init) => {
+        authHeaders.push(new Headers(init?.headers).get('Authorization') || '');
+        return new Response('Unauthorized - Kind 24242 not supported', {
+          status: 401,
+          statusText: 'Unauthorized',
+        });
+      })
+      // Second attempt: Server accepts NIP-98 (Kind 27235) with 200
+      .mockImplementationOnce(async (_url, init) => {
+        authHeaders.push(new Headers(init?.headers).get('Authorization') || '');
+        return new Response(JSON.stringify(mockResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+
+    const descriptor = await client.uploadBlob(testData, {
+      privateKey: secretKey,
+      mimeType: 'image/png',
+    });
+
+    expect(descriptor.url).toBe(mockResponse.url);
+    expect(authHeaders.length).toBe(2);
+    // Both headers were Nostr authorization headers
+    expect(authHeaders[0].startsWith('Nostr ')).toBe(true);
+    expect(authHeaders[1].startsWith('Nostr ')).toBe(true);
+  });
+
+  it('deleteBlob automatically falls back to NIP-98 when server returns 401 on BUD-11', async () => {
+    const authHeaders: string[] = [];
+    vi.spyOn(globalThis, 'fetch')
+      // First attempt: Server rejects with 401
+      .mockImplementationOnce(async (_url, init) => {
+        authHeaders.push(new Headers(init?.headers).get('Authorization') || '');
+        return new Response(null, { status: 401, statusText: 'Unauthorized' });
+      })
+      // Second attempt: Server accepts NIP-98
+      .mockImplementationOnce(async (_url, init) => {
+        authHeaders.push(new Headers(init?.headers).get('Authorization') || '');
+        return new Response(null, { status: 200, statusText: 'OK' });
+      });
+
+    const success = await client.deleteBlob('d'.repeat(64), {
+      privateKey: secretKey,
+    });
+
+    expect(success).toBe(true);
+    expect(authHeaders.length).toBe(2);
   });
 });

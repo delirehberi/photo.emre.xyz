@@ -6,8 +6,31 @@ import {
   validateNip98Token,
   createBlossomAuthEventTemplate,
   generateBlossomAuthHeader,
+  encodeBase64,
+  encodeBase64Url,
   decodeBase64,
 } from '../../src/lib/blossom/auth';
+
+describe('Base64 and Base64URL Encoding/Decoding', () => {
+  it('correctly encodes and decodes standard Base64', () => {
+    const raw = 'Hello Blossom Protocol! 🌸';
+    const b64 = encodeBase64(raw);
+    expect(decodeBase64(b64)).toBe(raw);
+  });
+
+  it('correctly encodes to Base64URL without padding per BUD-11', () => {
+    const raw = JSON.stringify({ kind: 24242, content: 'Upload blob' });
+    const b64Url = encodeBase64Url(raw);
+
+    // Must not contain +, /, or =
+    expect(b64Url).not.toContain('+');
+    expect(b64Url).not.toContain('/');
+    expect(b64Url).not.toContain('=');
+
+    // Decodes back symmetrically
+    expect(decodeBase64(b64Url)).toBe(raw);
+  });
+});
 
 describe('NIP-98 Authorization (Kind 27235)', () => {
   const secretKey = generateSecretKey();
@@ -155,11 +178,13 @@ describe('Blossom Authorization (Kind 24242 BUD-11)', () => {
     expect(template.tags).toContainEqual(['t', 'upload']);
     expect(template.tags).toContainEqual(['x', testSha256]);
     expect(template.tags).toContainEqual(['server', 'media.emre.xyz']);
+    // BUD-11 does not have 'u' tag in Kind 24242
+    expect(template.tags.some((t) => t[0] === 'u')).toBe(false);
     expect(template.tags.some((t) => t[0] === 'expiration')).toBe(true);
     expect(typeof template.created_at).toBe('number');
   });
 
-  it('generates a valid Authorization header with Kind 24242', async () => {
+  it('generates a valid Base64URL Authorization header with Kind 24242', async () => {
     const authHeader = await generateBlossomAuthHeader(
       {
         type: 'upload',
@@ -172,6 +197,12 @@ describe('Blossom Authorization (Kind 24242 BUD-11)', () => {
 
     expect(authHeader.startsWith('Nostr ')).toBe(true);
     const token = authHeader.replace('Nostr ', '');
+
+    // Base64URL without padding
+    expect(token).not.toContain('+');
+    expect(token).not.toContain('/');
+    expect(token).not.toContain('=');
+
     const decodedJson = decodeBase64(token);
     const event = JSON.parse(decodedJson);
 

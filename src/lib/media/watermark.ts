@@ -86,7 +86,7 @@ export function createWatermarkBadgeSvg(
     <circle cx="12" cy="13" r="3" transform="scale(${iconSize / 24})" />
   </g>
   <!-- Author Label -->
-  <text x="${paddingX + iconSize + iconGap}" y="${(badgeHeight + fontSize * 0.72) / 2}" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="600" letter-spacing="0.2px">${sanitizedLabel}</text>
+  <text x="${paddingX + iconSize + iconGap}" y="${(badgeHeight + fontSize * 0.72) / 2}" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="${fontSize}" font-weight="600" letter-spacing="0.2px">${sanitizedLabel}</text>
 </svg>`;
 }
 

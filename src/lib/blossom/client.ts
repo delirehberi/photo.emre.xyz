@@ -3,7 +3,7 @@
  * photo.emre.xyz
  */
 
-import { generateBlossomAuthHeader } from './auth';
+import { generateBlossomAuthHeader, generateNip98AuthHeader } from './auth';
 import { DEFAULT_BLOSSOM_SERVER, MAX_UPLOAD_SIZE_BYTES } from './config';
 import { calculateBlobSha256 } from './hasher';
 import type {
@@ -65,7 +65,7 @@ export class BlossomClient {
   }
 
   /**
-   * Uploads a media blob directly to the Blossom server with NIP-98 / BUD-11 authorization.
+   * Uploads a media blob directly to the Blossom server with BUD-11 / NIP-98 authorization.
    * Reports upload progress if a callback is provided.
    */
   public async uploadBlob(
@@ -78,6 +78,7 @@ export class BlossomClient {
       );
     }
 
+    const signer = options.signer || options.privateKey!;
     const sha256 = await calculateBlobSha256(data);
     const size =
       typeof Blob !== 'undefined' && data instanceof Blob
@@ -98,7 +99,6 @@ export class BlossomClient {
 
     const uploadTargetUrl = `${this.serverUrl}/upload`;
 
-    // Generate Blossom BUD-11 Kind 24242 Authorization Header
     let serverDomain: string | undefined;
     try {
       serverDomain = new URL(this.serverUrl).hostname;
@@ -106,22 +106,36 @@ export class BlossomClient {
       // Ignore URL parse error
     }
 
-    const authHeader = await generateBlossomAuthHeader(
+    // 1. Primary: Generate Blossom BUD-11 Kind 24242 Authorization Header
+    const bud11AuthHeader = await generateBlossomAuthHeader(
       {
         type: 'upload',
         url: uploadTargetUrl,
         sha256,
         server: serverDomain,
       },
-      options.signer || options.privateKey!,
+      signer,
     );
 
-    // If running in browser environment with XMLHttpRequest, provide real-time upload progress
-    if (
-      typeof XMLHttpRequest !== 'undefined' &&
-      typeof window !== 'undefined'
-    ) {
-      return this.uploadWithXhr(
+    const performUpload = (authHeader: string) => {
+      // If running in browser environment with XMLHttpRequest, provide real-time upload progress
+      if (
+        typeof XMLHttpRequest !== 'undefined' &&
+        typeof window !== 'undefined'
+      ) {
+        return this.uploadWithXhr(
+          uploadTargetUrl,
+          data,
+          authHeader,
+          mimeType,
+          sha256,
+          size,
+          options.onProgress,
+        );
+      }
+
+      // Server/Worker/Test fallback with fetch
+      return this.uploadWithFetch(
         uploadTargetUrl,
         data,
         authHeader,
@@ -130,18 +144,26 @@ export class BlossomClient {
         size,
         options.onProgress,
       );
-    }
+    };
 
-    // Server/Worker/Test fallback with fetch
-    return this.uploadWithFetch(
-      uploadTargetUrl,
-      data,
-      authHeader,
-      mimeType,
-      sha256,
-      size,
-      options.onProgress,
-    );
+    try {
+      return await performUpload(bud11AuthHeader);
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (errMsg.includes('401')) {
+        // Fallback: Retry with legacy/serverless NIP-98 Kind 27235 HTTP Auth
+        const nip98AuthHeader = await generateNip98AuthHeader(
+          {
+            url: uploadTargetUrl,
+            method: 'PUT',
+            sha256,
+          },
+          signer,
+        );
+        return await performUpload(nip98AuthHeader);
+      }
+      throw err;
+    }
   }
 
   /**
@@ -173,7 +195,7 @@ export class BlossomClient {
   }
 
   /**
-   * Deletes a blob from the Blossom server with signed NIP-98 authorization.
+   * Deletes a blob from the Blossom server with signed BUD-11 / NIP-98 authorization.
    */
   public async deleteBlob(
     sha256: string,
@@ -181,10 +203,11 @@ export class BlossomClient {
   ): Promise<boolean> {
     if (!options.signer && !options.privateKey) {
       throw new Error(
-        'Deletion requires a privateKey or signer function for NIP-98 authorization',
+        'Deletion requires a privateKey or signer function for authorization',
       );
     }
 
+    const signer = options.signer || options.privateKey!;
     const deleteTargetUrl = `${this.serverUrl}/${sha256}`;
     let serverDomain: string | undefined;
     try {
@@ -193,22 +216,41 @@ export class BlossomClient {
       // Ignore URL parse error
     }
 
-    const authHeader = await generateBlossomAuthHeader(
+    // 1. Primary: BUD-11 Kind 24242 Authorization
+    const bud11AuthHeader = await generateBlossomAuthHeader(
       {
         type: 'delete',
         url: deleteTargetUrl,
         sha256,
         server: serverDomain,
       },
-      options.signer || options.privateKey!,
+      signer,
     );
 
-    const response = await fetch(deleteTargetUrl, {
+    let response = await fetch(deleteTargetUrl, {
       method: 'DELETE',
       headers: {
-        Authorization: authHeader,
+        Authorization: bud11AuthHeader,
       },
     });
+
+    // 2. Fallback: If 401 Unauthorized, retry with NIP-98 Kind 27235 Authorization
+    if (response.status === 401) {
+      const nip98AuthHeader = await generateNip98AuthHeader(
+        {
+          url: deleteTargetUrl,
+          method: 'DELETE',
+        },
+        signer,
+      );
+
+      response = await fetch(deleteTargetUrl, {
+        method: 'DELETE',
+        headers: {
+          Authorization: nip98AuthHeader,
+        },
+      });
+    }
 
     return response.ok;
   }
