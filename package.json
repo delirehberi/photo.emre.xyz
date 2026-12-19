@@ -2,7 +2,7 @@
   "name": "photo-emre-xyz",
   "version": "1.0.0",
   "description": "Sovereign, decentralized event photo album platform built on Nostr and Blossom",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "type": "module",
   "scripts": {
