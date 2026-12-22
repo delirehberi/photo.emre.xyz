@@ -211,4 +211,23 @@ describe('RelayPoolManager', () => {
     expect(result?.id).toBe(event.id);
     expect(mockCloser.close).toHaveBeenCalled();
   });
+
+  it('queries and closes target relay URLs directly without cache relay routing', async () => {
+    const targetRelays = ['wss://relay.emre.xyz', 'wss://relay.damus.io'];
+    vi.mocked(mockSimplePool.querySync).mockResolvedValue([]);
+    vi.mocked(mockSimplePool.get).mockResolvedValue(null);
+
+    const manager = new RelayPoolManager(mockSimplePool);
+    await manager.queryEvents(targetRelays, { kinds: [31922] });
+    await manager.queryOne(targetRelays, { kinds: [0] });
+    manager.close(targetRelays);
+
+    expect(mockSimplePool.querySync).toHaveBeenCalledWith(targetRelays, {
+      kinds: [31922],
+    });
+    expect(mockSimplePool.get).toHaveBeenCalledWith(targetRelays, {
+      kinds: [0],
+    });
+    expect(mockSimplePool.close).toHaveBeenCalledWith(targetRelays);
+  });
 });
