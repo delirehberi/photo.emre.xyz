@@ -425,9 +425,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       const pubkey = parsed.hex;
       const readOnlySigner = new ReadOnlySigner(pubkey);
-      const isUserAdmin = isAdmin(pubkey);
 
-      const authUser = buildAuthUser(pubkey, 'readOnly', isUserAdmin);
+      const authUser = buildAuthUser(pubkey, 'readOnly', false);
 
       const newState: SharedAuthState = {
         user: authUser,

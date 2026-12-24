@@ -10,6 +10,7 @@ import type { AuthContextValue } from '../../src/lib/nostr/auth/types';
 import { DualSectionGallery } from '../../src/components/gallery/DualSectionGallery';
 import { HeaderAuthIsland } from '../../src/components/auth/HeaderAuthIsland';
 import type { EventAlbum, PhotoMetadata } from '../../src/lib/nostr/types';
+import { ADMIN_PUBKEY } from '../../src/lib/nostr/config';
 
 describe('Auth Context & SSR Resilience', () => {
   it('defines safe default unauthenticated context values', () => {
@@ -118,5 +119,32 @@ describe('Auth Context & SSR Resilience', () => {
 
   it('exports AUTH_CHANGE_EVENT for cross-island sync', () => {
     expect(AUTH_CHANGE_EVENT).toBe('photo:auth:change');
+  });
+
+  it('never grants admin privileges to a read-only admin public key login', async () => {
+    let auth = DEFAULT_AUTH_CONTEXT;
+    function Consumer() {
+      auth = useAuth();
+      return null;
+    }
+    const render = () =>
+      renderToString(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>,
+      );
+    render();
+    try {
+      await auth.loginReadOnly(ADMIN_PUBKEY);
+      render();
+      expect(auth.user).toMatchObject({
+        pubkey: ADMIN_PUBKEY,
+        type: 'readOnly',
+        isAdmin: false,
+      });
+      expect(auth.signer?.type).toBe('readOnly');
+    } finally {
+      auth.logout();
+    }
   });
 });
