@@ -17,6 +17,10 @@ import type { Locale } from '@/lib/i18n/dictionary';
 import { AdminGatekeeper } from './AdminGatekeeper';
 import { OrganizationCreator } from './OrganizationCreator';
 import { EventAlbumCreator } from './EventAlbumCreator';
+import {
+  invalidateEdgeCache,
+  LISTING_PAGE_PATHS,
+} from '@/lib/cache/invalidate-client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -49,13 +53,16 @@ type AdminTab =
   'dashboard' | 'add-org' | 'create-event' | 'profile' | 'settings';
 
 function AdminDashboardContent() {
-  const { user, logout } = useAuth();
+  const { user, logout, signer } = useAuth();
   const { t, locale } = useI18n();
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedNpub, setCopiedNpub] = useState(false);
   const [purgingCache, setPurgingCache] = useState(false);
-  const [purgeStatus, setPurgeStatus] = useState<string | null>(null);
+  const [purgeStatus, setPurgeStatus] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const adminNpub =
     user?.npub ||
@@ -79,18 +86,21 @@ function AdminDashboardContent() {
     setPurgingCache(true);
     setPurgeStatus(null);
     try {
-      const res = await fetch('/api/cache/invalidate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pattern: '*' }),
+      const result = await invalidateEdgeCache({
+        signer,
+        origin: window.location.origin,
+        purpose: 'Purge listing page edge cache',
+        body: { paths: LISTING_PAGE_PATHS },
       });
-      if (res.ok) {
-        setPurgeStatus('Önbellek başarıyla temizlendi.');
-      } else {
-        setPurgeStatus('Önbellek temizleme yanıt vermedi.');
-      }
-    } catch {
-      setPurgeStatus('Önbellek temizlenirken hata oluştu.');
+      setPurgeStatus({
+        tone: 'success',
+        text: `Ana sayfa ve etkinlik listeleri temizlendi (${result.purgedCount} adres).`,
+      });
+    } catch (err: unknown) {
+      setPurgeStatus({
+        tone: 'error',
+        text: `Önbellek temizlenemedi: ${err instanceof Error ? err.message : String(err)}`,
+      });
     } finally {
       setPurgingCache(false);
     }
@@ -547,14 +557,23 @@ function AdminDashboardContent() {
                   Cloudflare Kenar Önbelleği (SWR)
                 </h3>
                 <p className="text-zinc-500 mt-0.5">
-                  Albüm ve fotoğraf sayfaları kenar ağında önbelleğe alınır.
-                  Yeni güncellemeleri anında dağıtmak için önbelleği temizleyin.
+                  Yalnızca ana sayfa ve etkinlik listesi adresleri temizlenir.
+                  Albüm sayfaları, önbellek süresi dolana kadar (en fazla birkaç
+                  dakika) eski kalabilir. Temizlik yalnızca bu isteği alan veri
+                  merkezinde geçerlidir.
                 </p>
               </div>
 
               {purgeStatus && (
-                <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800">
-                  {purgeStatus}
+                <div
+                  role={purgeStatus.tone === 'error' ? 'alert' : 'status'}
+                  className={`p-3 rounded-xl border ${
+                    purgeStatus.tone === 'error'
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  }`}
+                >
+                  {purgeStatus.text}
                 </div>
               )}
 
@@ -568,7 +587,9 @@ function AdminDashboardContent() {
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${purgingCache ? 'animate-spin' : ''}`}
                 />
-                {purgingCache ? 'Temizleniyor...' : 'Önbelleği Temizle'}
+                {purgingCache
+                  ? 'Temizleniyor...'
+                  : 'Ana Sayfa ve Etkinlik Listelerini Temizle'}
               </Button>
             </div>
 

@@ -45,6 +45,10 @@ import { DEFAULT_RELAYS, NOSTR_KINDS } from '@/lib/nostr/config';
 import { encodeAlbumNaddr, resolveAlbumTarget } from '@/lib/nostr/identifiers';
 import { formatEventDateTime } from '@/lib/nostr/events-data';
 import { BlossomClient } from '@/lib/blossom/client';
+import {
+  invalidateEdgeCache,
+  LISTING_PAGE_PATHS,
+} from '@/lib/cache/invalidate-client';
 import { calculateBlobSha256 } from '@/lib/blossom/hasher';
 import { extractImageDimensions } from '@/lib/media/dimensions';
 import { extractExifFromBlob } from '@/lib/media/exif';
@@ -250,15 +254,26 @@ export function EventAlbumCreator() {
       const signed = await signer.signEvent(template);
       await pool.publishEvent(signed, DEFAULT_RELAYS);
 
-      // Invalidate edge cache for events directory
-      fetch('/api/cache/invalidate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          coordinate: fetchedEventAlbum.coordinate,
-          paths: ['/', '/en', '/events', '/en/events'],
-        }),
-      }).catch(() => {});
+      // Invalidate edge cache for events directory. The list is already
+      // published, so a failed purge is reported without the redirect.
+      try {
+        await invalidateEdgeCache({
+          signer,
+          origin: window.location.origin,
+          purpose: 'Invalidate events directory edge cache',
+          body: {
+            coordinate: fetchedEventAlbum.coordinate,
+            paths: LISTING_PAGE_PATHS,
+          },
+        });
+      } catch (purgeErr: unknown) {
+        setImportError(
+          `Takvim listesi güncellendi ancak önbellek temizlenemedi: ${
+            purgeErr instanceof Error ? purgeErr.message : String(purgeErr)
+          }`,
+        );
+        return;
+      }
 
       const targetNaddr = encodeAlbumNaddr({
         kind: fetchedEventAlbum.kind,
@@ -610,35 +625,24 @@ export function EventAlbumCreator() {
       const albumCoordinate = `31922:${signedEvent.pubkey}:${effectiveDTag}`;
       if (typeof window !== 'undefined') {
         try {
-          const authTemplate = {
-            kind: 27235,
-            created_at: Math.floor(Date.now() / 1000),
-            tags: [
-              ['u', `${window.location.origin}/api/cache/invalidate`],
-              ['method', 'POST'],
-            ],
-            content: 'Invalidate edge cache for new event album',
-          };
-          const authEvent = await signer.signEvent(authTemplate);
-
-          fetch('/api/cache/invalidate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              coordinate: albumCoordinate,
-              paths: ['/', '/en', '/events', '/en/events'],
-              authEvent,
-            }),
-          }).catch((invalErr) => {
-            console.warn(
-              'Edge cache invalidation background warning:',
-              invalErr,
-            );
+          await invalidateEdgeCache({
+            signer,
+            origin: window.location.origin,
+            purpose: 'Invalidate edge cache for new event album',
+            body: { coordinate: albumCoordinate, paths: LISTING_PAGE_PATHS },
           });
-        } catch (invalErr) {
-          console.warn(
-            'Failed to sign edge cache invalidation auth event:',
-            invalErr,
+        } catch (invalErr: unknown) {
+          // The album is already published; stop the redirect so the error stays visible.
+          setRedirectCountdown(null);
+          setErrorMessage((current) =>
+            [
+              current,
+              `Etkinlik yayınlandı ancak önbellek temizlenemedi: ${
+                invalErr instanceof Error ? invalErr.message : String(invalErr)
+              }`,
+            ]
+              .filter(Boolean)
+              .join(' '),
           );
         }
       }
