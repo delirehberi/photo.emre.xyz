@@ -5,6 +5,32 @@
  * Route: POST /api/cache/invalidate
  * Instantly invalidates Cloudflare Edge cache entries for albums, paths,
  * and media download routes upon publishing new Nostr events.
+ *
+ * Request contract (client callers are built against this):
+ *
+ * Authentication (every request, always checked first):
+ *   A signed NIP-98 event (kind 27235) carried either as the `authEvent`
+ *   body field or as an `Authorization: Nostr <base64 event>` header.
+ *   Missing, malformed, badly signed or stale (outside the clock drift
+ *   window) events are rejected with 401.
+ *
+ * Body (JSON object):
+ *   coordinate?: string  "31922:<pubkey>:<dTag>". Purges the album's pages and
+ *                        the shared listing pages derived from it.
+ *   slug?: string        Bare album identifier. Admin only.
+ *   paths?: string[]     Explicit paths such as "/album/<id>". Admin only.
+ *   hashes?: string[]    Accepted for compatibility; not used by this endpoint.
+ *   authEvent?: object   The signed NIP-98 event, when not sent as a header.
+ *
+ * Authorization (checked after authentication):
+ *   - Admin: may purge by any coordinate, slug or path.
+ *   - Any other valid signer: may purge only a coordinate whose pubkey is the
+ *     signer's own. Raw `paths` and `slug` are refused, because the purge set
+ *     for a non-admin is derived on the server from that coordinate alone.
+ *   - A valid signer without permission receives 403.
+ *
+ * Responses: 200 success, 400 malformed body, 401 authentication failure,
+ * 403 authenticated but not permitted.
  */
 
 import type { APIRoute } from 'astro';
@@ -26,6 +52,8 @@ interface InvalidatePayload {
   hashes?: string[];
   authEvent?: NostrEvent;
 }
+
+const COORDINATE_SEPARATOR = ':';
 
 /**
  * Extracts authorization event from Authorization header or payload.
@@ -51,34 +79,61 @@ function extractAuthEvent(
   return null;
 }
 
+function isProvided(value: unknown): boolean {
+  return value !== undefined && value !== null;
+}
+
+/**
+ * Returns the pubkey segment of a `<kind>:<pubkey>:<dTag>` coordinate, or null
+ * when the coordinate has no pubkey and dTag segment. The dTag may itself
+ * contain colons, so only the first two separators are used.
+ */
+function coordinatePubkeyAndDTag(
+  coordinate: string,
+): { pubkey: string; dTag: string } | null {
+  const kindEnd = coordinate.indexOf(COORDINATE_SEPARATOR);
+  if (kindEnd === -1) return null;
+  const pubkeyEnd = coordinate.indexOf(COORDINATE_SEPARATOR, kindEnd + 1);
+  if (pubkeyEnd === -1) return null;
+  const pubkey = coordinate.slice(kindEnd + 1, pubkeyEnd).toLowerCase();
+  const dTag = coordinate.slice(pubkeyEnd + 1);
+  if (!pubkey || !dTag) return null;
+  return { pubkey, dTag };
+}
+
+function jsonResponse(
+  payload: Record<string, unknown>,
+  status: number,
+): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 export const POST: APIRoute = async ({ request }) => {
   let body: InvalidatePayload;
   try {
     body = await request.json();
   } catch {
-    return new Response(
-      JSON.stringify({ error: 'Invalid JSON request body' }),
-      {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    );
+    return jsonResponse({ error: 'Invalid JSON request body' }, 400);
+  }
+
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return jsonResponse({ error: 'Request body must be a JSON object' }, 400);
   }
 
   const authHeader = request.headers.get('Authorization');
   const authEvent = extractAuthEvent(authHeader, body.authEvent);
 
-  // 1. Verify caller authorization
+  // 1. Authentication: a missing, malformed, unsigned or stale event is 401.
   if (!authEvent) {
-    return new Response(
-      JSON.stringify({
+    return jsonResponse(
+      {
         error:
           'Missing authorization: signed Nostr event or NIP-98 header required',
-      }),
-      {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
       },
+      401,
     );
   }
 
@@ -95,63 +150,72 @@ export const POST: APIRoute = async ({ request }) => {
 
   try {
     if (!verifyEvent(cleanEvent)) {
-      return new Response(
-        JSON.stringify({
-          error: 'Invalid cryptographic signature on auth event',
-        }),
-        {
-          status: 403,
-          headers: { 'Content-Type': 'application/json' },
-        },
+      return jsonResponse(
+        { error: 'Invalid cryptographic signature on auth event' },
+        401,
       );
     }
   } catch {
-    return new Response(
-      JSON.stringify({ error: 'Cryptographic signature verification failed' }),
-      {
-        status: 403,
-        headers: { 'Content-Type': 'application/json' },
-      },
+    return jsonResponse(
+      { error: 'Cryptographic signature verification failed' },
+      401,
     );
   }
 
   // 3. Prevent replay attacks via clock drift check
   const now = Math.floor(Date.now() / 1000);
   if (Math.abs(now - authEvent.created_at) > ADMIN_CHALLENGE_TIMEOUT_SECONDS) {
-    return new Response(
-      JSON.stringify({
-        error: 'Authorization event expired or timestamp out of drift window',
-      }),
+    return jsonResponse(
       {
-        status: 403,
-        headers: { 'Content-Type': 'application/json' },
+        error: 'Authorization event expired or timestamp out of drift window',
       },
+      401,
     );
   }
 
-  // 4. Verify authority: Admin can invalidate anything; non-admins can only invalidate
-  // coordinates/albums they authored.
+  // 4. Request shape: reject values the purge logic cannot interpret.
+  if (isProvided(body.coordinate) && typeof body.coordinate !== 'string') {
+    return jsonResponse({ error: 'coordinate must be a string' }, 400);
+  }
+  if (isProvided(body.slug) && typeof body.slug !== 'string') {
+    return jsonResponse({ error: 'slug must be a string' }, 400);
+  }
+  if (
+    isProvided(body.paths) &&
+    (!Array.isArray(body.paths) ||
+      !body.paths.every((path) => typeof path === 'string'))
+  ) {
+    return jsonResponse({ error: 'paths must be an array of strings' }, 400);
+  }
+
+  // 5. Authorization: admin may purge anything; other signers only their own album.
   const callerIsAdmin = isAdmin(authEvent.pubkey);
-  if (!callerIsAdmin && body.coordinate) {
-    // If coordinate is in format 31922:<pubkey>:<dTag>, verify pubkey matches caller
-    if (body.coordinate.includes(':')) {
-      const coordinatePubkey = body.coordinate.split(':')[1];
-      if (coordinatePubkey && coordinatePubkey !== authEvent.pubkey) {
-        return new Response(
-          JSON.stringify({
-            error:
-              'Forbidden: You can only invalidate albums created by your pubkey',
-          }),
-          {
-            status: 403,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        );
-      }
+  if (!callerIsAdmin) {
+    if (isProvided(body.slug) || isProvided(body.paths)) {
+      return jsonResponse(
+        {
+          error:
+            'Forbidden: only admins may purge by slug or explicit paths; send the coordinate of your own album',
+        },
+        403,
+      );
+    }
+
+    const owned = body.coordinate
+      ? coordinatePubkeyAndDTag(body.coordinate)
+      : null;
+    if (!owned || owned.pubkey !== authEvent.pubkey.toLowerCase()) {
+      return jsonResponse(
+        {
+          error:
+            'Forbidden: You can only invalidate albums created by your pubkey',
+        },
+        403,
+      );
     }
   }
 
-  // 5. Execute edge cache invalidation
+  // 6. Execute edge cache invalidation
   const edgeCache = getSharedEdgeCache();
   const purged: string[] = [];
   const origin = new URL(request.url).origin;
@@ -166,14 +230,12 @@ export const POST: APIRoute = async ({ request }) => {
     purged.push(...coordPurged);
   }
 
-  // Invalidate specific paths
+  // Invalidate specific paths (admin only, enforced above)
   if (Array.isArray(body.paths)) {
     for (const path of body.paths) {
-      if (typeof path === 'string') {
-        const fullUrl = normalizeCacheKey(path, origin);
-        await edgeCache.delete(fullUrl);
-        purged.push(fullUrl);
-      }
+      const fullUrl = normalizeCacheKey(path, origin);
+      await edgeCache.delete(fullUrl);
+      purged.push(fullUrl);
     }
   }
 
