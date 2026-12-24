@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { generateSecretKey, finalizeEvent } from 'nostr-tools/pure';
+import { generateSecretKey, finalizeEvent, verifyEvent } from 'nostr-tools/pure';
 import type { SimplePool } from 'nostr-tools/pool';
 import { RelayPoolManager, getSharedRelayPool } from '../../src/lib/nostr/pool';
 import { DEFAULT_RELAYS, PRIMARY_RELAY } from '../../src/lib/nostr/config';
@@ -83,6 +83,63 @@ describe('RelayPoolManager', () => {
 
     expect(results).toHaveLength(1);
     expect(results[0]?.id).toBe(validEvent.id);
+  });
+
+  it('rejects a forged event that carries the verified marker in queryEvents', async () => {
+    const validEvent = finalizeEvent(
+      {
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: 'Valid event',
+      },
+      secretKey,
+    );
+    // Marks validEvent with nostr-tools' private verified symbol.
+    expect(verifyEvent(validEvent)).toBe(true);
+
+    // Spreading copies the symbol-keyed marker onto the forged object,
+    // so nostr-tools would accept it without re-checking the content.
+    const forgedEvent: NostrEvent = { ...validEvent, content: 'Forged content' };
+    expect(verifyEvent(forgedEvent)).toBe(true);
+
+    vi.mocked(mockSimplePool.querySync).mockResolvedValue([forgedEvent]);
+
+    const manager = new RelayPoolManager(mockSimplePool);
+    const results = await manager.queryEvents(
+      DEFAULT_RELAYS,
+      { kinds: [1] },
+      { verifySignatures: true },
+    );
+
+    expect(results).toHaveLength(0);
+  });
+
+  it('rejects a forged event that carries the verified marker in queryOne', async () => {
+    const validEvent = finalizeEvent(
+      {
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: 'Valid event',
+      },
+      secretKey,
+    );
+    expect(verifyEvent(validEvent)).toBe(true);
+
+    const forgedEvent: NostrEvent = { ...validEvent, content: 'Forged content' };
+    expect(verifyEvent(forgedEvent)).toBe(true);
+
+    vi.mocked(mockSimplePool.get).mockResolvedValue(forgedEvent);
+
+    const manager = new RelayPoolManager(mockSimplePool);
+    const result = await manager.queryOne(
+      DEFAULT_RELAYS,
+      { kinds: [1] },
+      { verifySignatures: true },
+    );
+
+    expect(result).toBeNull();
   });
 
   it('queryOne returns a verified event or null', async () => {
