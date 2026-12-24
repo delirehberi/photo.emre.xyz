@@ -10,6 +10,24 @@ import { verifyEvent } from 'nostr-tools/pure';
 import { DEFAULT_RELAYS, RELAY_TIMEOUTS, resolveReadRelays } from './config';
 import type { NostrEvent, QueryOptions } from './types';
 
+/**
+ * Copies only the seven standard event fields into a new object for signature
+ * verification. nostr-tools caches its verdict on the object under a private
+ * symbol, so verifying a relay object directly would trust a pre-set marker
+ * that a malicious relay could attach to forged content.
+ */
+function toCleanEvent(event: NostrEvent): NostrEvent {
+  return {
+    id: event.id,
+    pubkey: event.pubkey,
+    created_at: event.created_at,
+    kind: event.kind,
+    tags: event.tags,
+    content: event.content,
+    sig: event.sig,
+  };
+}
+
 export class RelayPoolManager {
   private pool: SimplePool;
 
@@ -92,7 +110,7 @@ export class RelayPoolManager {
 
               if (verifySignatures) {
                 try {
-                  if (!verifyEvent(event)) {
+                  if (!verifyEvent(toCleanEvent(event))) {
                     return;
                   }
                 } catch {
@@ -115,7 +133,7 @@ export class RelayPoolManager {
                 if (!event || !event.id || eventMap.has(event.id)) continue;
                 if (verifySignatures) {
                   try {
-                    if (!verifyEvent(event)) continue;
+                    if (!verifyEvent(toCleanEvent(event))) continue;
                   } catch {
                     continue;
                   }
@@ -195,7 +213,7 @@ export class RelayPoolManager {
               if (!event || !event.id) return;
               if (verifySignatures) {
                 try {
-                  if (!verifyEvent(event)) return;
+                  if (!verifyEvent(toCleanEvent(event))) return;
                 } catch {
                   return;
                 }
@@ -209,7 +227,7 @@ export class RelayPoolManager {
           this.pool
             .get(relayUrls, filter)
             .then((ev) => {
-              if (ev && (!verifySignatures || verifyEvent(ev))) {
+              if (ev && (!verifySignatures || verifyEvent(toCleanEvent(ev)))) {
                 cleanupAndResolve(ev);
               } else {
                 cleanupAndResolve(null);
