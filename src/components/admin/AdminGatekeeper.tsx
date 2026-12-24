@@ -8,6 +8,7 @@
 
 import { useState } from 'react';
 import { useAuth } from '@/lib/nostr/auth/context';
+import { useAdminVerification } from '@/lib/nostr/auth/use-admin-verification';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ShieldAlert, KeyRound, Lock, LogOut, Loader2 } from 'lucide-react';
@@ -20,11 +21,12 @@ export interface AdminGatekeeperProps {
 }
 
 export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
-  const { user, status, logout } = useAuth();
+  const { user, signer, status, logout } = useAuth();
+  const verification = useAdminVerification({ user, signer, status });
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   // 1. Loading State
-  if (status === 'connecting') {
+  if (status === 'connecting' || verification === 'checking') {
     return (
       <div className="flex min-h-[400px] flex-col items-center justify-center rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
         <Loader2 className="h-8 w-8 animate-spin text-amber-500 mb-3" />
@@ -72,8 +74,20 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
     );
   }
 
-  // 3. Authenticated but Unauthorized State (pubkey !== ADMIN_PUBKEY)
-  if (!user.isAdmin) {
+  if (verification === 'error') {
+    return (
+      <div role="alert" className="mx-auto max-w-md p-8 text-center">
+        <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-rose-600" />
+        <p>Admin verification failed. Please reconnect and try again.</p>
+        <Button className="mt-4" onClick={logout}>
+          Disconnect
+        </Button>
+      </div>
+    );
+  }
+
+  // 3. Authenticated but unauthorized or signature rejected.
+  if (verification !== 'verified') {
     let adminNpub = '';
     try {
       adminNpub = pubkeyToNpub(ADMIN_PUBKEY);
