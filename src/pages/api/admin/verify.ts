@@ -10,7 +10,10 @@ import {
   createAdminChallenge,
   verifyAdminChallenge,
 } from '../../../lib/nostr/admin';
-import { ADMIN_PUBKEY } from '../../../lib/nostr/config';
+import {
+  ADMIN_CHALLENGE_TIMEOUT_SECONDS,
+  ADMIN_PUBKEY,
+} from '../../../lib/nostr/config';
 import type { NostrEvent } from '../../../lib/nostr/types';
 
 export const prerender = false;
@@ -33,6 +36,9 @@ export const GET: APIRoute = async () => {
  * POST: Cryptographically validates the caller's challenge signature against ADMIN_PUBKEY.
  */
 export const POST: APIRoute = async ({ request }) => {
+  const endpoint = new URL(request.url);
+  const endpointUrl = `${endpoint.origin}${endpoint.pathname}`;
+
   let body: { event?: NostrEvent; challenge?: string };
 
   try {
@@ -56,7 +62,13 @@ export const POST: APIRoute = async ({ request }) => {
     );
   }
 
-  const result = verifyAdminChallenge(event, challenge, ADMIN_PUBKEY);
+  const result = verifyAdminChallenge(
+    event,
+    challenge,
+    ADMIN_PUBKEY,
+    ADMIN_CHALLENGE_TIMEOUT_SECONDS,
+    endpointUrl,
+  );
 
   if (!result.valid) {
     return new Response(

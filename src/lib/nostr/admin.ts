@@ -67,19 +67,36 @@ export function createAdminChallenge(
 }
 
 /**
+ * HTTP method the admin challenge is bound to. The verify route only accepts POST.
+ */
+export const ADMIN_CHALLENGE_METHOD = 'POST';
+
+/**
+ * Canonical absolute URL of the admin verify endpoint, as signed in the `u` tag.
+ */
+export const ADMIN_VERIFY_URL = 'https://photo.emre.xyz/api/admin/verify';
+
+function findTagValue(
+  tags: string[][] | undefined,
+  name: string,
+): string | undefined {
+  return tags?.find((tag) => Array.isArray(tag) && tag[0] === name)?.[1];
+}
+
+/**
  * Generates an unsigned EventTemplate for an admin challenge response.
- * Uses NIP-98 HTTP Auth Kind 27235 for standards compatibility.
+ * Uses NIP-98 HTTP Auth Kind 27235, binding the response to the `u` URL and `method`.
  */
 export function createAdminChallengeTemplate(
   challenge: string,
-  url = 'https://photo.emre.xyz/api/admin/verify',
+  url = ADMIN_VERIFY_URL,
 ): EventTemplate {
   return {
-    kind: NOSTR_KINDS.BLOSSOM_AUTH,
+    kind: NOSTR_KINDS.NIP98_AUTH,
     created_at: Math.floor(Date.now() / 1000),
     tags: [
       ['u', url],
-      ['method', 'POST'],
+      ['method', ADMIN_CHALLENGE_METHOD],
       ['challenge', challenge],
     ],
     content: 'Authorize photo.emre.xyz Admin Access',
@@ -91,14 +108,17 @@ export function createAdminChallengeTemplate(
  * Enforces:
  * 1. Valid event structure and cryptographic Schnorr signature
  * 2. Event pubkey matches configured admin pubkey
- * 3. Timestamp within acceptable clock drift window (prevents replay attacks)
- * 4. Challenge tag strictly matches the expected challenge nonce
+ * 3. Event kind is NIP-98 HTTP Auth (27235)
+ * 4. `u` tag equals the expected endpoint URL and `method` tag equals POST
+ * 5. Timestamp within acceptable clock drift window (prevents replay attacks)
+ * 6. Challenge tag strictly matches the expected challenge nonce
  */
 export function verifyAdminChallenge(
   event: NostrEvent,
   expectedChallenge: string,
   allowedAdminPubkey: string = ADMIN_PUBKEY,
   maxAgeSeconds = ADMIN_CHALLENGE_TIMEOUT_SECONDS,
+  expectedUrl: string = ADMIN_VERIFY_URL,
 ): ChallengeVerificationResult {
   if (!event || typeof event !== 'object') {
     return { valid: false, error: 'Malformed or missing Nostr event payload' };
@@ -137,7 +157,32 @@ export function verifyAdminChallenge(
     };
   }
 
-  // 3. Prevent replay attacks via clock drift check
+  // 3. Require the NIP-98 kind so a signature made for another purpose cannot be replayed here
+  if (event.kind !== NOSTR_KINDS.NIP98_AUTH) {
+    return {
+      valid: false,
+      error: `Invalid event kind: expected ${NOSTR_KINDS.NIP98_AUTH}, received ${event.kind}`,
+      pubkey: event.pubkey,
+    };
+  }
+
+  // 4. Bind the response to this endpoint and HTTP method
+  if (findTagValue(event.tags, 'u') !== expectedUrl) {
+    return {
+      valid: false,
+      error: 'URL mismatch: event u tag does not match the endpoint',
+      pubkey: event.pubkey,
+    };
+  }
+  if (findTagValue(event.tags, 'method') !== ADMIN_CHALLENGE_METHOD) {
+    return {
+      valid: false,
+      error: `Method mismatch: event method tag must be ${ADMIN_CHALLENGE_METHOD}`,
+      pubkey: event.pubkey,
+    };
+  }
+
+  // 5. Prevent replay attacks via clock drift check
   const nowSeconds = Math.floor(Date.now() / 1000);
   const timeDifference = Math.abs(nowSeconds - event.created_at);
   if (timeDifference > maxAgeSeconds) {
@@ -148,11 +193,8 @@ export function verifyAdminChallenge(
     };
   }
 
-  // 4. Validate challenge tag
-  const challengeTag = event.tags?.find(
-    (t) => Array.isArray(t) && t[0] === 'challenge',
-  );
-  if (!challengeTag || challengeTag[1] !== expectedChallenge) {
+  // 6. Validate challenge tag
+  if (findTagValue(event.tags, 'challenge') !== expectedChallenge) {
     return {
       valid: false,
       error:
