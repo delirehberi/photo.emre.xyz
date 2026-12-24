@@ -34,22 +34,14 @@ import { useAuth } from '@/lib/nostr/auth/context';
 import { useI18n } from '@/lib/i18n/context';
 import { calculateActionFee } from '@/lib/lightning/rates';
 import { isWebLNAvailable, payWithWebLN } from '@/lib/lightning/webln';
-import {
-  getStoredNWC,
-  storeNWC,
-  clearStoredNWC,
-  payWithNWC,
-} from '@/lib/lightning/nwc';
+import { payWithNWC } from '@/lib/lightning/nwc';
+import { useWalletStorage } from '@/lib/security/use-wallet-storage';
 import {
   createZapInvoice,
   generateInvoiceQrDataUrl,
 } from '@/lib/lightning/lnurl';
 import { waitForZapReceipt } from '@/lib/lightning/settlement';
-import type {
-  MonetizedAction,
-  PaymentProof,
-  NWCConnectionConfig,
-} from '@/lib/lightning/types';
+import type { MonetizedAction, PaymentProof } from '@/lib/lightning/types';
 
 export interface LightningPaymentModalProps {
   open: boolean;
@@ -92,9 +84,14 @@ export function LightningPaymentModal({
   const [copiedInvoice, setCopiedInvoice] = useState(false);
 
   // NWC Management
-  const [nwcConfig, setNwcConfig] = useState<NWCConnectionConfig | null>(null);
-  const [nwcInputUri, setNwcInputUri] = useState('');
-  const [nwcSaveError, setNwcSaveError] = useState<string | null>(null);
+  const {
+    nwcConfig,
+    nwcInputUri,
+    setNwcInputUri,
+    nwcSaveError,
+    handleSaveNWC,
+    handleDisconnectNWC,
+  } = useWalletStorage(open);
 
   // WebLN presence check
   const [hasWebLN, setHasWebLN] = useState(false);
@@ -105,8 +102,6 @@ export function LightningPaymentModal({
   useEffect(() => {
     if (open) {
       setHasWebLN(isWebLNAvailable());
-      const stored = getStoredNWC();
-      setNwcConfig(stored);
       setSettledProof(null);
       setErrorMessage(null);
       setInvoice(null);
@@ -253,25 +248,6 @@ export function LightningPaymentModal({
     } finally {
       setPayingNwc(false);
     }
-  };
-
-  // NWC URI Save
-  const handleSaveNWC = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    setNwcSaveError(null);
-    try {
-      const config = storeNWC(nwcInputUri);
-      setNwcConfig(config);
-      setNwcInputUri('');
-    } catch (err: unknown) {
-      setNwcSaveError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  // NWC Disconnect
-  const handleDisconnectNWC = () => {
-    clearStoredNWC();
-    setNwcConfig(null);
   };
 
   // Copy Invoice

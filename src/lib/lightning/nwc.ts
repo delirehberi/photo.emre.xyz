@@ -12,6 +12,7 @@ import { getSharedRelayPool } from '../nostr/pool';
 import { LIGHTNING_TIMEOUTS, NWC_STORAGE_KEY } from './config';
 import type { NWCConnectionConfig } from './types';
 import type { NostrEvent } from '../nostr/types';
+import { EncryptedSecretStorage } from '../security/encrypted-storage';
 
 /**
  * Parses and validates a NIP-47 connection URI string.
@@ -77,59 +78,33 @@ export function parseNWCUrl(uri: string): NWCConnectionConfig {
   }
 }
 
-const memoryFallbackStorage: Record<string, string> = {};
-
-function getStorage(): {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
-  removeItem: (key: string) => void;
-} | null {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage;
-  }
-  if (
-    typeof globalThis !== 'undefined' &&
-    'localStorage' in globalThis &&
-    globalThis.localStorage
-  ) {
-    return globalThis.localStorage;
-  }
-  return {
-    getItem: (k: string) => memoryFallbackStorage[k] ?? null,
-    setItem: (k: string, v: string) => {
-      memoryFallbackStorage[k] = v;
-    },
-    removeItem: (k: string) => {
-      delete memoryFallbackStorage[k];
-    },
-  };
-}
+const walletSecret = new EncryptedSecretStorage(
+  () => (typeof window === 'undefined' ? null : window.localStorage),
+  NWC_STORAGE_KEY,
+);
 
 /**
  * Retrieves the stored NWC connection from local storage, if present and valid.
  */
-export function getStoredNWC(): NWCConnectionConfig | null {
-  const storage = getStorage();
-  if (!storage) return null;
-
+export async function getStoredNWC(): Promise<NWCConnectionConfig | null> {
+  const raw = await walletSecret.read();
+  if (!raw) return null;
   try {
-    const raw = storage.getItem(NWC_STORAGE_KEY);
-    if (!raw) return null;
     return parseNWCUrl(raw);
-  } catch {
-    return null;
+  } catch (cause) {
+    walletSecret.remove();
+    throw new Error('Saved wallet connection is invalid. Please reconnect.', {
+      cause,
+    });
   }
 }
 
 /**
  * Stores a validated NWC connection URI string in local storage.
  */
-export function storeNWC(uri: string): NWCConnectionConfig {
+export async function storeNWC(uri: string): Promise<NWCConnectionConfig> {
   const config = parseNWCUrl(uri);
-  const storage = getStorage();
-  if (storage) {
-    storage.setItem(NWC_STORAGE_KEY, uri.trim());
-  }
+  await walletSecret.write(uri.trim());
   return config;
 }
 
@@ -137,10 +112,7 @@ export function storeNWC(uri: string): NWCConnectionConfig {
  * Removes the stored NWC connection from local storage.
  */
 export function clearStoredNWC(): void {
-  const storage = getStorage();
-  if (storage) {
-    storage.removeItem(NWC_STORAGE_KEY);
-  }
+  walletSecret.remove();
 }
 
 export interface NWCPaymentResult {

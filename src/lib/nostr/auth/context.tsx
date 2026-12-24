@@ -9,18 +9,13 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from 'react';
 import { isAdmin } from '../admin';
-import {
-  parseKeyInput,
-  pubkeyToNpub,
-  nsecToSecretKey,
-  hexToSecretKey,
-} from '../keys';
+import { parseKeyInput, pubkeyToNpub } from '../keys';
 import {
   Nip07Signer,
   Nip46Signer,
-  PrivateKeySigner,
   ReadOnlySigner,
   type NostrSigner,
   type NostrSignerType,
@@ -29,12 +24,17 @@ import { getSharedRelayPool } from '../pool';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '../config';
 import { parseProfileEvent } from '../schemas/profile';
 import type { AuthContextValue, AuthStatus, AuthUser } from './types';
+import {
+  privateKeySession,
+  preparePrivateKey,
+  restorePrivateKeySession,
+} from '../../security/private-key-session';
+import { clearStoredNWC, getStoredNWC } from '../../lightning/nwc';
 
 const STORAGE_KEYS = {
   TYPE: 'photo_auth_type',
   PUBKEY: 'photo_auth_pubkey',
   BUNKER_URI: 'photo_auth_bunker_uri',
-  SESSION_SEC: 'photo_auth_session_sec',
 } as const;
 
 export const AUTH_CHANGE_EVENT = 'photo:auth:change';
@@ -194,6 +194,7 @@ export interface AuthProviderProps {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
+  const loginRevision = useRef(0);
   const [user, setUser] = useState<AuthUser | null>(() => globalAuthState.user);
   const [signer, setSigner] = useState<NostrSigner | null>(
     () => globalAuthState.signer,
@@ -212,13 +213,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
         window.localStorage.removeItem(STORAGE_KEYS.PUBKEY);
         window.localStorage.removeItem(STORAGE_KEYS.BUNKER_URI);
       }
-      if (window.sessionStorage) {
-        window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_SEC);
-      }
+      privateKeySession.remove();
     }
   }, []);
 
   const logout = useCallback(() => {
+    loginRevision.current++;
     if (signer && signer.type === 'nip46' && 'close' in signer) {
       try {
         (signer as Nip46Signer).close();
@@ -227,6 +227,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
     }
     clearStorage();
+    clearStoredNWC();
     const newState: SharedAuthState = {
       user: null,
       signer: null,
@@ -245,6 +246,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [signer, clearStorage]);
 
   const loginWithNip07 = useCallback(async () => {
+    loginRevision.current++;
+    privateKeySession.remove();
     setStatus('connecting');
     setError(null);
     broadcastAuthState({
@@ -291,6 +294,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const loginWithBunker = useCallback(async (bunkerUri: string) => {
+    loginRevision.current++;
+    privateKeySession.remove();
     setStatus('connecting');
     setError(null);
     broadcastAuthState({
@@ -338,6 +343,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const loginWithPrivateKey = useCallback(async (nsecOrHex: string) => {
+    const revision = ++loginRevision.current;
     setStatus('connecting');
     setError(null);
     broadcastAuthState({
@@ -347,26 +353,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     });
 
     try {
-      const parsed = parseKeyInput(nsecOrHex);
-      let secretKey: Uint8Array;
-      let rawHex: string;
-
-      if (parsed.type === 'nsec') {
-        secretKey = nsecToSecretKey(parsed.bech32!);
-        rawHex = Array.from(secretKey)
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-      } else if (parsed.type === 'hex-pub' || parsed.type === 'hex-sec') {
-        secretKey = hexToSecretKey(parsed.hex!);
-        rawHex = parsed.hex!;
-      } else {
-        throw new Error(
-          'Invalid private key: must be a valid nsec or 64-character hex secret key',
-        );
-      }
-
-      const privKeySigner = new PrivateKeySigner(secretKey);
+      const { signer: privKeySigner, rawHex } = preparePrivateKey(nsecOrHex);
       const pubkey = await privKeySigner.getPublicKey();
+      if (revision !== loginRevision.current) return;
+      await privateKeySession.write(rawHex);
+      if (revision !== loginRevision.current) return;
       const isUserAdmin = isAdmin(pubkey);
 
       const authUser = buildAuthUser(pubkey, 'privateKey', isUserAdmin);
@@ -385,15 +376,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       resolveAndApplyProfile(pubkey, setUser);
 
       if (typeof window !== 'undefined') {
-        if (window.sessionStorage) {
-          window.sessionStorage.setItem(STORAGE_KEYS.SESSION_SEC, rawHex);
-        }
         if (window.localStorage) {
           window.localStorage.setItem(STORAGE_KEYS.TYPE, 'privateKey');
           window.localStorage.setItem(STORAGE_KEYS.PUBKEY, pubkey);
         }
       }
     } catch (err: unknown) {
+      if (revision !== loginRevision.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
       setStatus('error');
@@ -407,6 +396,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const loginReadOnly = useCallback(async (npubOrHex: string) => {
+    loginRevision.current++;
+    privateKeySession.remove();
     setStatus('connecting');
     setError(null);
     broadcastAuthState({
@@ -482,6 +473,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // Auto-reconnect session on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // Migrate legacy wallet plaintext on page load, even when no payment dialog opens.
+    getStoredNWC().catch(() =>
+      setError('Cannot restore saved wallet. Please reconnect your wallet.'),
+    );
 
     // If already authenticated by another island, do not re-run
     if (globalAuthState.user) {
@@ -496,12 +491,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
     const savedBunkerUri = window.localStorage?.getItem(
       STORAGE_KEYS.BUNKER_URI,
     );
-    const savedSessionSec = window.sessionStorage?.getItem(
-      STORAGE_KEYS.SESSION_SEC,
-    );
-
-    if (savedType === 'privateKey' && savedSessionSec) {
-      loginWithPrivateKey(savedSessionSec).catch(() => clearStorage());
+    if (savedType !== 'privateKey') privateKeySession.remove();
+    if (savedType === 'privateKey') {
+      return restorePrivateKeySession(loginWithPrivateKey, () => {
+        clearStorage();
+        setStatus('error');
+        const error = 'Cannot restore saved sign-in. Please sign in again.';
+        setError(error);
+        broadcastAuthState({ user: null, signer: null, status: 'error', error });
+      });
     } else if (savedType === 'nip07') {
       if (Nip07Signer.isAvailable()) {
         loginWithNip07().catch(() => clearStorage());

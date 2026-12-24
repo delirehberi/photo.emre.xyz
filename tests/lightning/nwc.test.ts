@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { installSecretStorage } from '../../src/lib/security/storage-test-support';
+import { NWC_STORAGE_KEY } from '../../src/lib/lightning/config';
 import {
   parseNWCUrl,
   getStoredNWC,
@@ -15,8 +17,10 @@ describe('NIP-47 (NWC) Client & Storage', () => {
   const sampleUri = `nostr+walletconnect://${validWalletPubkey}?relay=${encodeURIComponent(validRelay)}&secret=${validSecret}&lud16=test%40emre.xyz`;
 
   beforeEach(() => {
+    installSecretStorage();
     clearStoredNWC();
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('correctly parses valid NIP-47 connection URI', () => {
     const config = parseNWCUrl(sampleUri);
@@ -42,18 +46,35 @@ describe('NIP-47 (NWC) Client & Storage', () => {
     expect(() => parseNWCUrl(invalidPubkeyUri)).toThrow();
   });
 
-  it('stores and retrieves NWC connection from localStorage', () => {
-    expect(getStoredNWC()).toBeNull();
+  it('stores and retrieves encrypted NWC connection from localStorage', async () => {
+    expect(await getStoredNWC()).toBeNull();
 
-    const stored = storeNWC(sampleUri);
+    const stored = await storeNWC(sampleUri);
     expect(stored.walletPubkey).toBe(validWalletPubkey);
 
-    const retrieved = getStoredNWC();
+    const retrieved = await getStoredNWC();
     expect(retrieved).not.toBeNull();
     expect(retrieved?.walletPubkey).toBe(validWalletPubkey);
     expect(retrieved?.secret).toBe(validSecret);
 
     clearStoredNWC();
-    expect(getStoredNWC()).toBeNull();
+    expect(await getStoredNWC()).toBeNull();
+  });
+
+  it('migrates a saved plaintext URI and removes both records on disconnect', async () => {
+    window.localStorage.setItem(NWC_STORAGE_KEY, sampleUri);
+    expect((await getStoredNWC())?.secret).toBe(validSecret);
+    expect(window.localStorage.getItem(NWC_STORAGE_KEY)).toBeNull();
+    expect(
+      window.localStorage.getItem(`${NWC_STORAGE_KEY}_encrypted`),
+    ).not.toContain(validSecret);
+    clearStoredNWC();
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it('rejects and removes an invalid legacy connection', async () => {
+    window.localStorage.setItem(NWC_STORAGE_KEY, 'invalid');
+    await expect(getStoredNWC()).rejects.toThrow('Please reconnect');
+    expect(window.localStorage.length).toBe(0);
   });
 });
