@@ -13,7 +13,12 @@ import {
   extractPhotosFromEvent,
 } from './schemas/photo';
 import type { NostrSigner } from './signer/types';
-import type { ImetaItem, NostrEvent, PhotoMetadata } from './types';
+import type {
+  ImetaItem,
+  NostrEvent,
+  PhotoCredit,
+  PhotoMetadata,
+} from './types';
 
 export interface PublishPhotoBatchOptions {
   signer: Pick<NostrSigner, 'signEvent'>;
@@ -22,6 +27,8 @@ export interface PublishPhotoBatchOptions {
   title?: string;
   description?: string;
   tags?: string[];
+  /** Applies to every photo in the batch. */
+  credit?: PhotoCredit;
   relays?: readonly string[];
   pool?: {
     publishEvent: (
@@ -58,6 +65,7 @@ export async function publishPhotoBatch(
     description: options.description,
     tags: options.tags,
     items: options.items,
+    credit: options.credit,
   });
 
   const event = await options.signer.signEvent(template);

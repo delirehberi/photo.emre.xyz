@@ -8,6 +8,10 @@ import {
   DialogFooter,
   DialogClose,
 } from '@/components/ui/dialog';
+import {
+  TipSharesField,
+  useTipShares,
+} from '@/components/gallery/TipSharesField';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -100,6 +104,7 @@ export function UploadDrawer({
   const [uploadComplete, setUploadComplete] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const tipShares = useTipShares();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -227,6 +232,9 @@ export function UploadDrawer({
     setIsUploading(true);
 
     try {
+      // Unpayable recipients stop here, before anything is uploaded.
+      const credit = await tipShares.resolveCredit();
+
       // 1. Direct Blossom Uploads
       const targetServer =
         activeServerUrl || selectedServerUrl || DEFAULT_BLOSSOM_SERVER_URL;
@@ -329,6 +337,7 @@ export function UploadDrawer({
         albumCoordinate,
         title: albumTitle || undefined,
         relays: DEFAULT_RELAYS,
+        credit,
         items: successfulUploads.map(({ item, descriptor }) => ({
           url: descriptor.url,
           sha256: descriptor.sha256,
@@ -371,6 +380,8 @@ export function UploadDrawer({
 
       if (remainingCount <= 0) {
         setUploadComplete(true);
+        // The next batch may be someone else's photos.
+        tipShares.reset();
       } else if (publishedPhotos.length > 0) {
         setUploadComplete(false);
         setGeneralError(`${remainingCount} ${t.upload.uploadPartialError}`);
@@ -621,6 +632,14 @@ export function UploadDrawer({
                   />
                 ))}
               </div>
+            )}
+
+            {queue.length > 0 && !uploadComplete && (
+              <TipSharesField
+                draft={tipShares.draft}
+                onChange={tipShares.setDraft}
+                disabled={isUploading}
+              />
             )}
 
             {/* Success Summary */}

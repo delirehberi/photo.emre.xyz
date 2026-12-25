@@ -32,6 +32,7 @@ describe('publishPhotoBatch', () => {
       signer: { signEvent },
       albumCoordinate,
       title: 'Ten photo batch',
+      credit: { kind: 'uploader' },
       pool: { publishEvent },
       items: [
         {
@@ -54,6 +55,10 @@ describe('publishPhotoBatch', () => {
     expect(publishEvent).toHaveBeenCalledTimes(1);
     expect(result.event.kind).toBe(20);
     expect(result.photos).toHaveLength(2);
+    expect(result.photos.map((photo) => photo.credit)).toEqual([
+      { kind: 'uploader' },
+      { kind: 'uploader' },
+    ]);
     expect(result.photos.every((photo) => photo.kind === 20)).toBe(true);
     expect(result.photos.map((photo) => photo.sha256)).toEqual([
       TEST_SHA256_1,
