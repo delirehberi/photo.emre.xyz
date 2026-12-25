@@ -9,7 +9,7 @@ import { isWebLNAvailable } from '@/lib/lightning/webln';
 import { AwaitingReceipt } from './AwaitingReceipt';
 import { PaymentError } from './PaymentError';
 import { PaymentMethods } from './PaymentMethods';
-import { addressLabel, fill } from './tip-text';
+import { addressLabel, failureMessage, fill } from './tip-text';
 
 interface TipCurrentPaymentProps {
   run: TipRun;
@@ -27,9 +27,10 @@ export function TipCurrentPayment({
 }: TipCurrentPaymentProps) {
   const { t, locale } = useI18n();
   const text = TIP_TEXT[locale];
-  const { recipient, sats, status, invoice, error } = payment;
+  const { recipient, sats, status, invoice } = payment;
   const { name } = recipient;
   const failed = status === 'failed';
+  const failure = failureMessage(text, payment);
   const canReport = invoice && (status === 'ready' || failed);
 
   return (
@@ -45,9 +46,9 @@ export function TipCurrentPayment({
         </p>
       </div>
 
-      {error && (
+      {failure && (
         <PaymentError
-          message={invoice ? `${error} ${text.failedHint}` : error}
+          message={failure}
           onRetry={invoice ? undefined : () => run.prepare(index)}
         />
       )}

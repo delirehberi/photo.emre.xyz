@@ -1,6 +1,7 @@
 /** Wording of the tip button, its destination line and payment names. */
 
 import type { TipDictionary } from '@/lib/i18n/tip';
+import type { TipPayment } from '@/lib/lightning/tip-run';
 import type { Locale } from '@/lib/i18n/dictionary';
 import { decodeLnurl } from '@/lib/lightning/lnurl';
 import {
@@ -59,6 +60,16 @@ export function tipDestination(
   }
   const template = payable.length > 1 ? text.goesTo : text.goesToOrganizer;
   return fill(template, { names });
+}
+
+/** Why a payment failed, in the visitor's language; null when it did not. */
+export function failureMessage(
+  text: TipDictionary,
+  { recipient: { name }, invoice, error }: TipPayment,
+): string | null {
+  if (!error) return null;
+  const template = invoice ? text.paymentFailed : text.invoiceFailed;
+  return fill(template, { name, detail: error });
 }
 
 /** What to show as "where this really goes": the address or the LNURL host. */

@@ -32,7 +32,9 @@ export interface TipDictionary {
   pay: string;
   showInvoice: string;
   newInvoice: string;
-  failedHint: string;
+  /** `{detail}` is the technical reason, which has no translation */
+  invoiceFailed: string;
+  paymentFailed: string;
   changeAmount: string;
   tipAgain: string;
   yourTip: string;
@@ -79,7 +81,9 @@ const en: TipDictionary = {
   pay: 'Pay',
   showInvoice: 'Show invoice',
   newInvoice: 'New invoice',
-  failedHint: 'Check your wallet before you pay again.',
+  invoiceFailed: 'Could not get an invoice for {name}. ({detail})',
+  paymentFailed:
+    'Your wallet reported a problem with the payment to {name}. Check your wallet before you pay again. ({detail})',
   changeAmount: 'Change amount',
   tipAgain: 'Send another tip',
   yourTip: 'Your tip',
@@ -127,7 +131,9 @@ const tr: TipDictionary = {
   pay: 'Öde',
   showInvoice: 'Faturayı göster',
   newInvoice: 'Yeni fatura',
-  failedHint: 'Tekrar ödemeden önce cüzdanınızı kontrol edin.',
+  invoiceFailed: '{name} için fatura alınamadı. ({detail})',
+  paymentFailed:
+    'Cüzdanınız {name} için yapılan ödemede bir sorun bildirdi. Tekrar ödemeden önce cüzdanınızı kontrol edin. ({detail})',
   changeAmount: 'Miktarı değiştir',
   tipAgain: 'Yeni bahşiş gönder',
   yourTip: 'Bahşişiniz',

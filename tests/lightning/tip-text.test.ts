@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   addressLabel,
+  failureMessage,
   fill,
   tipButtonLabel,
   tipDestination,
 } from '../../src/components/lightning/tip-text';
 import { TIP_TEXT } from '../../src/lib/i18n/tip';
-import { ana, emre } from './helpers/tip';
+import { ana, emre, plainInvoice } from './helpers/tip';
 
 const text = TIP_TEXT.en;
 const ORGANIZER = 'f'.repeat(64);
@@ -85,5 +86,22 @@ describe('tip wording', () => {
 
     expect(addressLabel(lnurl)).toBe('getalby.com');
     expect(addressLabel('ana@wallet.example')).toBe('ana@wallet.example');
+  });
+
+  it('explains a failed payment in the language of the page', () => {
+    const failed = {
+      recipient: ana,
+      sats: 80,
+      status: 'failed' as const,
+      error: 'HTTP 500',
+    };
+
+    expect(failureMessage(TIP_TEXT.tr, failed)).toBe(
+      'Ana için fatura alınamadı. (HTTP 500)',
+    );
+    // With an invoice the sats may have left the wallet, so warn first
+    expect(
+      failureMessage(text, { ...failed, invoice: plainInvoice(80) }),
+    ).toContain('Check your wallet before you pay again.');
   });
 });
