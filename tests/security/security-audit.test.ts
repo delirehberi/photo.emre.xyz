@@ -1,4 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import {
+  SECURITY_HEADERS,
+  CSP_DIRECTIVES,
+  ASTRO_CSP_DIRECTIVES,
+  STYLE_SRC_ELEM_DIRECTIVE,
+  serializeJsonLd,
+} from '../../src/lib/security/headers';
 import { finalizeEvent, verifyEvent } from 'nostr-tools/pure';
 import { escapeHtml, sanitizeText } from '../../src/lib/nostr/sanitizer';
 import {
@@ -11,6 +18,54 @@ import { escapeXml } from '../../src/lib/media/watermark';
 import type { NostrEvent } from '../../src/lib/nostr/types';
 
 describe('Security & Cryptography Invariants Audit', () => {
+  describe('Cache-safe Content Security Policy', () => {
+    it('allows only self-hosted scripts in the fallback policy', () => {
+      const directives = SECURITY_HEADERS['Content-Security-Policy']
+        .split(';')
+        .map((directive) => directive.trim());
+      const scriptSrc = directives.find((directive) =>
+        directive.startsWith('script-src '),
+      );
+      expect(scriptSrc).toBe("script-src 'self'");
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(scriptSrc).not.toContain("'unsafe-eval'");
+      expect(scriptSrc).not.toContain('https:');
+    });
+
+    it('keeps Radix style elements allowed without weakening script-src', () => {
+      expect(STYLE_SRC_ELEM_DIRECTIVE).toBe(
+        "style-src-elem 'self' 'unsafe-inline' https:",
+      );
+      expect(SECURITY_HEADERS['Content-Security-Policy']).toContain(
+        STYLE_SRC_ELEM_DIRECTIVE,
+      );
+      const astroPolicy = ASTRO_CSP_DIRECTIVES.join('; ');
+      expect(astroPolicy.split('style-src-elem').length - 1).toBe(1);
+      expect(astroPolicy).toContain(STYLE_SRC_ELEM_DIRECTIVE);
+      expect(astroPolicy).toContain("frame-ancestors 'none'");
+    });
+
+    it('preserves relay, bunker, Blossom and framing policies for Astro responses', () => {
+      expect(CSP_DIRECTIVES).toEqual(
+        expect.arrayContaining([
+          "connect-src 'self' https: wss:",
+          "img-src 'self' data: blob: https:",
+          "frame-ancestors 'none'",
+        ]),
+      );
+    });
+
+    it('keeps malicious metadata inside its JSON-LD data block', () => {
+      const metadata = {
+        name: '</ScRiPt><script src="https://attacker.example/x.js"></script>',
+        description: '<!-- <script> & Unicode: İstanbul 📷',
+      };
+      const content = serializeJsonLd(metadata);
+      expect(content).not.toContain('<');
+      expect(JSON.parse(content)).toEqual(metadata);
+    });
+  });
+
   describe('XSS & Injection Sanitization', () => {
     it('escapes dangerous HTML characters (<, >, &, ", \') from user content', () => {
       const malicious = '<script>alert("xss")</script><p>Hello</p>';
