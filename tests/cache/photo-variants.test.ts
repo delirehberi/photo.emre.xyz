@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { EdgeCacheManager } from '../../src/lib/cache/edge-cache';
 import { isCacheableQuery } from '../../src/lib/cache/photo-variants';
+import { encodeAlbumNaddr } from '../../src/lib/nostr/identifiers';
 
 const ORIGIN = 'https://photo.emre.xyz';
 const PUBKEY =
@@ -41,6 +42,20 @@ describe('photo link cache entries', () => {
     await store(ANA, 'ana again');
     expect(await read(ANA)).toBe('ana again');
     expect(await read(OLD_LINK)).toBeNull();
+  });
+
+  it('purges the naddr link of a timed event', async () => {
+    const naddr = encodeAlbumNaddr({
+      pubkey: PUBKEY,
+      dTag: 'meetup',
+      kind: 31923,
+    });
+    const url = `${ORIGIN}/album/${naddr}?photo=${HASH}&by=${PUBKEY}`;
+    await store(url, 'meetup');
+
+    await cache.invalidateCoordinate(`31923:${PUBKEY}:meetup`, ORIGIN);
+
+    expect(await read(url)).toBeNull();
   });
 
   it.each([

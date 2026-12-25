@@ -35,8 +35,14 @@ export function albumIdentifiers(coordinateOrSlug: string): {
     const resolved = resolveAlbumTarget(coordinateOrSlug);
     pubkey = resolved.pubkey;
     if (resolved.pubkey && resolved.dTag) {
+      // The kind is part of the naddr: without it a timed event (31923) would
+      // purge a different URL from the one its page is served under
       identifiers.add(
-        encodeAlbumNaddr({ pubkey: resolved.pubkey, dTag: resolved.dTag }),
+        encodeAlbumNaddr({
+          pubkey: resolved.pubkey,
+          dTag: resolved.dTag,
+          kind: resolved.filter.kinds?.[0],
+        }),
       );
     }
     if (resolved.dTag) {
