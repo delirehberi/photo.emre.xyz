@@ -121,6 +121,7 @@ describe('Nostr Unified Signers', () => {
       expect(session.uri).toContain('name=photo.emre.xyz');
       expect(session.clientPubkey).toHaveLength(64);
       expect(session.secret.length).toBeGreaterThan(0);
+      expect(session.relays).toEqual(['wss://relay.emre.xyz']);
     });
   });
 });

@@ -20,6 +20,7 @@ import {
   type NostrSigner,
   type NostrSignerType,
 } from '../signer';
+import { toBunkerURL } from 'nostr-tools/nip46';
 import { getSharedRelayPool } from '../pool';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '../config';
 import { parseProfileEvent } from '../schemas/profile';
@@ -184,6 +185,7 @@ export const DEFAULT_AUTH_CONTEXT: AuthContextValue = {
   error: null,
   loginWithNip07: async () => {},
   loginWithBunker: async () => {},
+  loginWithNip46Signer: async () => {},
   loginWithPrivateKey: async () => {},
   loginReadOnly: async () => {},
   logout: () => {},
@@ -308,6 +310,72 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const nip46Signer = await Nip46Signer.createFromBunkerInput(bunkerUri);
       const pubkey = await nip46Signer.getPublicKey();
       const isUserAdmin = isAdmin(pubkey);
+
+      const authUser = buildAuthUser(pubkey, 'nip46', isUserAdmin);
+
+      const newState: SharedAuthState = {
+        user: authUser,
+        signer: nip46Signer,
+        status: 'authenticated',
+        error: null,
+      };
+
+      setUser(authUser);
+      setSigner(nip46Signer);
+      setStatus('authenticated');
+      broadcastAuthState(newState);
+      resolveAndApplyProfile(pubkey, setUser);
+
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(STORAGE_KEYS.TYPE, 'nip46');
+        window.localStorage.setItem(STORAGE_KEYS.PUBKEY, pubkey);
+        window.localStorage.setItem(STORAGE_KEYS.BUNKER_URI, bunkerUri);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      setStatus('error');
+      broadcastAuthState({
+        ...globalAuthState,
+        status: 'error',
+        error: msg,
+      });
+      throw err;
+    }
+  }, []);
+
+  const loginWithNip46Signer = useCallback(async (nip46Signer: Nip46Signer) => {
+    loginRevision.current++;
+    if (
+      globalAuthState.signer &&
+      globalAuthState.signer.type === 'nip46' &&
+      globalAuthState.signer !== nip46Signer &&
+      'close' in globalAuthState.signer
+    ) {
+      try {
+        (globalAuthState.signer as Nip46Signer).close();
+      } catch {
+        // Ignore close error
+      }
+    }
+    privateKeySession.remove();
+    setStatus('connecting');
+    setError(null);
+    broadcastAuthState({
+      ...globalAuthState,
+      status: 'connecting',
+      error: null,
+    });
+
+    try {
+      const pubkey = await nip46Signer.getPublicKey();
+      const isUserAdmin = isAdmin(pubkey);
+      const connection = nip46Signer.getConnectionInfo();
+      const bunkerUri = toBunkerURL({
+        pubkey: connection.bunkerPubkey,
+        relays: connection.relays,
+        secret: connection.secret,
+      });
 
       const authUser = buildAuthUser(pubkey, 'nip46', isUserAdmin);
 
@@ -498,7 +566,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setStatus('error');
         const error = 'Cannot restore saved sign-in. Please sign in again.';
         setError(error);
-        broadcastAuthState({ user: null, signer: null, status: 'error', error });
+        broadcastAuthState({
+          user: null,
+          signer: null,
+          status: 'error',
+          error,
+        });
       });
     } else if (savedType === 'nip07') {
       if (Nip07Signer.isAvailable()) {
@@ -530,6 +603,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [
     loginWithNip07,
     loginWithBunker,
+    loginWithNip46Signer,
     loginWithPrivateKey,
     loginReadOnly,
     clearStorage,
@@ -542,6 +616,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     error,
     loginWithNip07,
     loginWithBunker,
+    loginWithNip46Signer,
     loginWithPrivateKey,
     loginReadOnly,
     logout,

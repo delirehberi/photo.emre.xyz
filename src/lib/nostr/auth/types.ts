@@ -3,6 +3,7 @@
  * photo.emre.xyz
  */
 
+import type { Nip46Signer } from '../signer/nip46';
 import type { NostrSigner, NostrSignerType } from '../signer/types';
 
 export type AuthStatus = 'idle' | 'connecting' | 'authenticated' | 'error';
@@ -33,6 +34,7 @@ export interface AuthContextValue {
   error: string | null;
   loginWithNip07: () => Promise<void>;
   loginWithBunker: (bunkerUri: string) => Promise<void>;
+  loginWithNip46Signer: (signer: Nip46Signer) => Promise<void>;
   loginWithPrivateKey: (nsecOrHex: string) => Promise<void>;
   loginReadOnly: (npubOrHex: string) => Promise<void>;
   logout: () => void;
