@@ -1,6 +1,6 @@
 # Engineering Roadmap: photo.emre.xyz
 
-> **photo.emre.xyz** is an open-source, self-hostable, zero-database, Nostr-native photo gallery and event media platform built on Astro SSR, Cloudflare Pages, private Blossom serverless storage, and the Bitcoin Lightning Network.
+> **photo.emre.xyz** is an open-source, self-hostable, zero-database, Nostr-native photo gallery and event media platform built on Astro SSR, Cloudflare Pages, Blossom media storage, and the Bitcoin Lightning Network.
 
 ---
 
@@ -13,18 +13,18 @@
                           └────────┬──────────────────────┬────────────────┬───────┘
                                    │                      │                │
             1. Query / Sync Events │      2. Direct Blob  │   3. Lightning │ (WebLN / NWC)
-            (NIP-01/07/46/52/94)   │         Upload       │      Payment   │ (100 / 100 / 21 sats)
+            (NIP-01/07/46/52/68)   │         Upload       │      Payment   │ (planned fees)
                                    ▼                      ▼                ▼
 ┌──────────────────────────────────────┐     ┌────────────────┐    ┌────────────────┐
 │           Nostr Relay Mesh           │     │ Blossom Server │    │ Lightning Node │
 │ ──────────────────────────────────── │     │  (Serverless)  │    │  / NWC Gateway │
-│ Primary: wss://relay.emre.xyz        │     │media.emre.xyz  │    └────────────────┘
+│ Primary: wss://relay.emre.xyz        │     │ Primal default │    └────────────────┘
 │ Global:  wss://relay.damus.io        │     └───────┬────────┘
 │          wss://relay.primal.net      │             │
 │          wss://nos.lol               │             │ Content Stream
 └──────────────────┬───────────────────┘             ▼
                    │ Fetch / SWR        ┌────────────────────────────┐
-                   ▼                    │ Cloudflare Edge Worker     │
+                   ▼                    │ Planned Edge Worker        │
 ┌──────────────────────────────────────┐│ /api/download/[hash]       │
 │        Cloudflare Pages (SSR)        ││ - Dynamic Content-Owner    │
 │  - Cloudflare Cache API (SWR)        ││   Watermark Overlay        │
@@ -35,43 +35,52 @@
 ### 1.1 Zero-Database Architecture (Relay as Single Source of Truth)
 - **No SQL, No KV, No D1**: No mutable traditional relational database or centralized state engine.
 - **Relay Mesh Topology**:
-  - **Primary Relay (`wss://relay.emre.xyz`)**: Acts as the high-throughput, low-latency primary anchor for indexing, profile publishing, and instantaneous local reads.
-  - **Global Relay Federation**: Parallel query, deduplication, and broadcast synchronization across major public relays (`wss://relay.damus.io`, `wss://relay.primal.net`, `wss://nos.lol`) for censorship resistance and public discoverability.
-- **Cache Acceleration**: Cloudflare Cache API + `stale-while-revalidate` (SWR) headers in Astro SSR endpoints cache relay response trees at 300+ edge locations.
+  - **Primary Relay (`wss://relay.emre.xyz`)**: first entry in the default relay list.
+  - **Global Relay Federation (code default)**: `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social`. Queried in parallel with deduplication.
+  - **Override**: `PUBLIC_DEFAULT_RELAYS` replaces the whole list. The repository's `wrangler.jsonc` sets its own list.
+- **Cache Relay**: `wss://cache.nostr.org.tr` (`DEFAULT_CACHE_RELAY`) is used for read queries by default. `PUBLIC_USE_CACHE_RELAY=false` turns it off; `PUBLIC_CACHE_RELAY_URL` changes the endpoint.
+- **Edge Cache**: Cloudflare Cache API + `stale-while-revalidate` (SWR) headers cache public SSR routes and read-only endpoints at edge locations.
 
-### 1.2 Media Infrastructure (Blossom Serverless)
-- **Private Blossom Instance**: Powered by [`Nostr-org-tr/blossom-serverless`](https://github.com/Nostr-org-tr/blossom-serverless) hosted at `https://media.emre.xyz`.
-- **Content Addressing**: All photos are SHA-256 addressed (`https://media.emre.xyz/<sha256>`).
-- **Authorization**: Upload requests use NIP-98 HTTP authorization (`Authorization: Nostr <base64-event>`) signed by the uploader's private key.
-- **Dynamic Content-Owner Watermarking**:
-  - Download route: `/api/download/:hash?album=:album_id`.
-  - Resolution chain:
+### 1.2 Media Infrastructure (Blossom)
+- **Default Server**: `https://blossom.primal.net` (`DEFAULT_BLOSSOM_SERVER_URL` in `src/lib/blossom/servers.ts`). Changing the default means editing that constant.
+- **Server Choice**: users pick a curated server (`blossom.primal.net`, `media.nostr.org.tr` for community members, `media.emre.xyz` for authorized organisations, `cdn.satellite.earth`, `nostr.download`), add a custom URL, or use the servers in their Kind 10063 list.
+- **Content Addressing**: blobs are named by SHA-256 (`https://<server>/<sha256>`). The hash is computed in the browser before upload.
+- **Authorization**: uploads and deletes send a Kind 24242 (BUD-11) event. If the server rejects it, the client retries with NIP-98 (Kind 27235).
+- **Planned: Dynamic Content-Owner Watermarking**:
+  - Download route: `/api/download/:hash?album=:album_id`. Not implemented: no route exists, and the watermark module is not imported by any page.
+  - Resolution chain (planned):
     $$\text{Watermark Label} = \text{Publisher NIP-05} \;\lor\; \text{Kind 0 Display Name} \;\lor\; \text{Kind 0 Name} \;\lor\; \text{"@delirehberi"}$$
-  - Rendered via Cloudflare Worker edge streaming using Canvas/SVG compositing.
+  - Intended rendering: Cloudflare Worker edge streaming with Canvas/SVG compositing.
 
 ### 1.3 Nostr Event Data Specifications
 
 | Entity | Nostr Kind | Identifier / Tagging Schema | Description |
 | :--- | :--- | :--- | :--- |
 | **Organization Profile** | `0` | Standard profile metadata | `{"name": "...", "display_name": "...", "nip05": "...", "picture": "...", "about": "..."}` |
-| **Album / Event** | `31922` | NIP-52 Time-based Calendar Event | Parameterized replaceable `d` tag. Tags: `["d", "<album-slug>"]`, `["title", "..."]`, `["start", "<timestamp>"]`, `["end", "<timestamp>"]`, `["summary", "..."]` |
-| **Photo Item** | `1063` | NIP-94 File Metadata Event | Tags: `["url", "https://media.emre.xyz/<sha256>"]`, `["x", "<sha256>"]`, `["m", "image/jpeg"]`, `["dim", "<width>x<height>"]`, `["a", "31922:<org_pubkey>:<d_tag>"]`, `["blurhash", "..."]` |
-| **Prepaid Zap / Credit** | `9735` / `30078` | NIP-57 Zap Receipt / Verifiable App Data | Proof of Lightning payment settlement for actions |
+| **Date-based Album / Event** | `31922` | NIP-52 Date-based Calendar Event | Parameterized replaceable `d` tag. Tags: `["d", "<album-slug>"]`, `["title", "..."]`, `["start", "<timestamp>"]`, `["end", "<timestamp>"]`, `["summary", "..."]`, `["t", "event-album"]` |
+| **Time-based Album / Event** | `31923` | NIP-52 Time-based Calendar Event | Same tags as `31922`. Shown in galleries and edited in place (the kind is kept). |
+| **Monthly Calendar List** | `31924` | NIP-52 Calendar List (federated curation) | Parameterized replaceable `d` tag (month). Tags: `["a", "31922:<pubkey>:<d_tag>"]` or `["a", "31923:<pubkey>:<d_tag>"]` |
+| **Photo Batch** | `20` | NIP-68 Picture Event | One signed event per upload batch. Tags: `["a", "31922:<org_pubkey>:<d_tag>"]`, `["title", "..."]`, `["t", "..."]`, one `imeta` tag per photo |
+| **Legacy Photo Item** | `1063` | NIP-94 File Metadata | Read for older photos. New uploads do not publish this kind. Tags: `["url", ...]`, `["x", "<sha256>"]`, `["m", "image/jpeg"]`, `["dim", "<width>x<height>"]`, `["a", "31922:<org_pubkey>:<d_tag>"]` |
+| **Blossom Server List** | `10063` | Blossom user server list | `["server", "<url>"]` tags, read to offer a user's own servers |
+| **Blossom Authorization** | `24242` | BUD-11 | Signed per upload or delete. Tags: `["t", "upload" \| "delete"]`, `["expiration", "<unix>"]`, `["x", "<sha256>"]` |
+| **Prepaid Zap / Credit** | `9735` / `30078` | NIP-57 Zap Receipt / Verifiable App Data | Zap receipts confirm organisation zaps. Prepaid credit is planned. |
 
 #### Official Gallery vs. Community Uploads
 On `/album/[id]`:
 - **Official Gallery**: Photos where `event.pubkey === organization.pubkey`. Displayed in the primary hero masonry grid.
 - **Community Uploads**: Photos where `event.pubkey !== organization.pubkey` but tagging the album's `a` tag `["a", "31922:<org_pubkey>:<d_tag>"]`. Displayed in a designated collapsible community tab/section.
-- **Unlisted Albums**: Secured either via randomized high-entropy `d` tags (security through unindexability) or client-side encrypted payloads using NIP-44.
+- **Unlisted Albums (planned)**: intended to use high-entropy `d` tags or NIP-44 encrypted payloads. The generator exists in `src/lib/nostr/unlisted.ts`, but no screen uses it.
 
-### 1.4 Lightning Network Monetization (Prepaid Model)
-- **Rates for Non-Admin Organizations**:
+### 1.4 Lightning Network
+
+- **Available**: organisation zaps (NIP-57) on organisation pages through WebLN, NWC (NIP-47), or a LNURL / Lightning address invoice. Zap receipts are checked before success is shown.
+- **Planned: Prepaid Model**:
   - **Create Organisation**: `100 sats`
   - **Create Event / Album**: `100 sats`
   - **Image Upload**: `21 sats` per image
-- **Admin Exemption**: The configured admin public key (`ADMIN_PUBKEY`) is hardcoded to bypass all payment requirements (`0 sats`), permitting unlimited administration, testing, and operation.
-- **Payment Execution**: Supported via WebLN (browser extension), NWC (NIP-47 Nostr Wallet Connect with budget limits), or standard dynamic Lightning invoice QR code modal.
-- **Stateless Accounting**: Payment receipts are cryptographically verified via NIP-57 Zap Receipts or L402 payment authorization tokens without local databases.
+  - **Admin Exemption**: `PUBLIC_ADMIN_PUBKEY` (default `DEFAULT_ADMIN_PUBKEY` in `src/lib/nostr/config.ts`) would bypass fees.
+  - The rate module (`src/lib/lightning/rates.ts`) exists, but no page uses the payment gate. Creating and uploading are free today.
 
 ### 1.5 UI Design System & Component Isolation
 - **Styling**: Tailwind CSS with standard responsive layouts and custom CSS columns/subgrid.
@@ -88,46 +97,51 @@ On `/album/[id]`:
 | Phase | Milestone Name | Key Focus Areas | Dependencies |
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Foundation & Storybook Design System | Astro SSR, Cloudflare Pages adapter, Tailwind CSS, Radix UI primitives, Storybook setup, Makefile | Initial setup |
-| **Phase 2** | Nostr Relay Engine & Data Modeling | Relay mesh client (`relay.emre.xyz` + global relays), Event schemas (Kind 0, 31922, 1063), official vs. community partition | Phase 1 |
-| **Phase 3** | Blossom Media & Edge Watermarking | `media.emre.xyz` client, NIP-98 upload auth, Cloudflare Worker dynamic content-owner watermarking (`nip05` -> `display_name` -> `@delirehberi`) | Phase 2 |
+| **Phase 2** | Nostr Relay Engine & Data Modeling | Relay mesh client, cache relay, event schemas (Kind 0, 20, 31922, 31923, 31924, 1063), official vs. community partition | Phase 1 |
+| **Phase 3** | Blossom Media & Edge Watermarking | Blossom client with server choice, Kind 24242 upload auth with NIP-98 fallback, watermarking (planned) | Phase 2 |
 | **Phase 4** | Authentication & Admin Keypair Creator | NIP-07 extension & NIP-46 Bunker login, Admin keypair generator (`nsec`/`npub`) with one-time reveal modal | Phase 3 |
-| **Phase 5** | Lightning Monetization (Prepaid) | WebLN, NWC, 100/100/21 sat prepaid rate enforcement, zero-cost admin bypass, zap receipt verification | Phase 4 |
+| **Phase 5** | Lightning Monetization | WebLN, NWC and LNURL organisation zaps (available); prepaid 100/100/21 sat enforcement (planned) | Phase 4 |
 | **Phase 6** | Frontend Gallery, Lightbox & Polish | CLS-free dual-section Masonry layout (`dim` aspect ratios), Lightbox with EXIF viewer, Storybook coverage | Phase 5 |
 | **Phase 7** | Edge Caching & Open-Source Release | Cloudflare Cache API with SWR headers, self-hosting guide, Wrangler configs, security audit | Phase 6 |
+| **Phase 8** | v1.0.0 Product Gaps (PHO-3) | Batch publishing, self-service editing, admin metrics, relay checks, older events, Turkish and English screens | Phase 7 |
 
 ### Phase 1: Tooling, Design System & Storybook
 - [x] Initialize Astro project with SSR mode (`output: 'server'`) and Cloudflare Pages adapter (`@astrojs/cloudflare`).
 - [x] Install and configure `@astrojs/react`, Tailwind CSS, and Radix UI primitives.
 - [x] Initialize Storybook (`@storybook/react` with Vite/Tailwind integration).
-- [x] Implement `Makefile` with targets: `dev`, `build`, `preview`, `deploy`, `storybook`, `build-storybook`, `lint`, and `check`, enforcing `nvm use`.
+- [x] Implement `Makefile` with targets: `dev`, `build`, `preview`, `deploy`, `storybook`, `build-storybook`, `lint`, `format`, `check`, and `test`, enforcing `nvm use`.
 - [x] Configure strict TypeScript (`tsconfig.json`) and ESLint/Prettier formatting standards.
 
 ### Phase 2: Nostr Relay Mesh & Zero-Database Architecture
 - [x] Set up `nostr-tools` with connection pooling and multi-relay querying.
-- [x] Configure default relay list:
+- [x] Configure default relay list (code default, overridable with `PUBLIC_DEFAULT_RELAYS`):
   - Primary: `wss://relay.emre.xyz`
-  - Global: `wss://relay.damus.io`, `wss://relay.primal.net`, `wss://nos.lol`
+  - Global: `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social`
+- [x] Route read queries through the cache relay `wss://cache.nostr.org.tr` by default (`PUBLIC_USE_CACHE_RELAY`).
 - [x] Implement parallel querying with timeout deduplication (`SimplePool`) and fastest-first response resolution.
 - [x] Build type-safe event schemas:
   - Organization Profile (Kind `0`).
-  - Event Album (Kind `31922`) with replaceable `d` tag support.
-  - Photo Metadata (Kind `1063`) parsing `url`, `x` (SHA-256), `dim` (width $\times$ height), `m` (mime), and `a` tag references.
+  - Event Album (Kind `31922`) and time-based Event Album (Kind `31923`), with replaceable `d` tag support.
+  - Monthly Calendar List (Kind `31924`).
+  - Photo Batch (Kind `20`, NIP-68) and legacy Photo Metadata (Kind `1063`, read only), parsing `url`, `x` (SHA-256), `dim` (width $\times$ height), `m` (mime), and `a` tag references.
 - [x] Implement official vs. community photo separation logic:
   - Filter by `event.pubkey === album.pubkey`.
-- [x] Support unlisted album resolutions (randomized high-entropy `d` tags and NIP-44 client decryption).
+- [ ] Support unlisted album resolutions (randomized high-entropy `d` tags and NIP-44 client decryption). Planned: the generator exists, but no screen uses it.
 
-### Phase 3: Blossom Media Pipeline & Dynamic Content-Owner Watermarking
-- [x] Configure Blossom HTTP client for `https://media.emre.xyz`:
+### Phase 3: Blossom Media Pipeline & Watermarking
+- [x] Configure the Blossom HTTP client with server choice:
+  - Default `https://blossom.primal.net`, curated servers, custom URLs, and servers from the user's Kind 10063 list.
   - Client-side SHA-256 checksum calculation (`crypto.subtle.digest`).
-  - NIP-98 authorization event generation (Kind `27235` HTTP Auth).
+  - Kind 24242 (BUD-11) upload and delete authorization, with NIP-98 (Kind `27235`) fallback.
   - Direct HTTP `PUT` blob upload with progress reporting.
-- [x] Extract image dimensions (`dim`) client-side prior to upload for inclusion in the NIP-94 event.
-- [x] Implement Cloudflare Worker edge route `/api/download/:hash`:
-  - Resolve content owner pubkey from the corresponding Kind 1063 / 31922 event.
+- [x] Extract image dimensions (`dim`) client-side prior to upload for inclusion in the event.
+- [ ] Planned: Cloudflare Worker edge route `/api/download/:hash`:
+  - Resolve content owner pubkey from the corresponding Kind 20 / 31922 event.
   - Fetch Kind 0 metadata for the owner from `wss://relay.emre.xyz` or global relays.
   - Determine watermark string: `nip05 || display_name || name || "@delirehberi"`.
   - Stream image with dynamic SVG/Canvas watermark stamped onto bottom-right corner using Cloudflare Image Transformers.
   - Set aggressive edge cache headers (`Cache-Control: public, max-age=31536000, immutable`).
+  - Status: not implemented. The watermark module (`src/lib/media/watermark.ts`) is not imported by any page.
 
 ### Phase 4: Authentication, Admin Panel & Account Creator
 - [x] Implement cryptographic login options:
@@ -141,19 +155,16 @@ On `/album/[id]`:
   - Option 2: Associate existing `npub`.
   - Broadcast initial Kind 0 metadata event to `wss://relay.emre.xyz` and global relays.
 
-### Phase 5: Lightning Network Monetization (Prepaid Accounts)
-- [x] Implement rate enforcement module:
+### Phase 5: Lightning Network Monetization
+- [x] Organisation zaps (NIP-57) through WebLN (`window.webln.sendPayment(invoice)`), NWC (NIP-47) with stored connection strings, and LNURL / Lightning address invoices.
+- [x] Zap receipt verification: NIP-57 Zap Receipts are checked before success is shown.
+- [ ] Planned: prepaid rate enforcement module:
   - Organisation Creation: `100 sats`
   - Event / Album Creation: `100 sats`
   - Image Upload: `21 sats` per image
-- [x] Implement Admin Bypass:
-  - If authenticated pubkey is `ADMIN_PUBKEY`, action cost evaluates to `0 sats`.
-- [x] Build multi-provider Lightning modal (Radix Dialog):
-  - WebLN detection (`window.webln.sendPayment(invoice)`).
-  - NWC (NIP-47) connection string storage with one-click background payments.
-  - Dynamic LNURL-pay / BOLT-11 invoice QR code fallback with WebSocket invoice listener.
-- [x] Implement zero-database prepaid credit verification:
-  - Verifiable settlement via NIP-57 Zap Receipts broadcasted on `relay.emre.xyz` or signed L402 tokens.
+  - Admin bypass: the admin pubkey pays `0 sats`.
+  - Status: `src/lib/lightning/rates.ts` exists, but no page uses the payment gate.
+- [ ] Planned: prepaid credit verification for platform actions (signed L402 tokens or Zap Receipts).
 
 ### Phase 6: Frontend Experience, Lightbox & Storybook Polish
 - [x] Construct CLS-free dual-section Masonry Layout:
@@ -164,7 +175,7 @@ On `/album/[id]`:
   - Full-screen view using Radix Dialog.
   - EXIF viewer (shutter speed, ISO, aperture, camera model).
   - Deep-linkable URLs (`/album/:id?photo=:hash`).
-  - Watermarked high-res download button linking to `/api/download/:hash`.
+  - Download button for the original file. The watermarked download is planned (Phase 3).
 - [x] Build mobile upload drawer (Radix Sheet/Dialog) with multi-file queue and progress tracking.
 - [x] Create Storybook stories for every component state:
   - `PhotoCard` (default, loading, error, community badge).
@@ -175,13 +186,22 @@ On `/album/[id]`:
 
 ### Phase 7: Edge Caching, Open Source Packaging & Self-Hosting
 - [x] Implement Cloudflare Cache API middleware in Astro SSR:
-  - Cache relay query payloads with SWR headers (`s-maxage=60, stale-while-revalidate=300`).
-  - Instant edge invalidation upon publishing new Kind 31922 / 1063 events (`/api/cache/invalidate`).
+  - Cache public SSR pages and read-only endpoints with SWR headers (`s-maxage=60, stale-while-revalidate=300`) on routes listed in `isCacheableRoute` (`src/lib/security/headers.ts`).
+  - Instant edge invalidation after albums and photos are published (`/api/cache/invalidate`).
 - [x] Document complete self-hosting setup:
   - Deploying `blossom-serverless` to Cloudflare Workers with R2 storage.
   - Deploying `photo.emre.xyz` to Cloudflare Pages via `wrangler.jsonc`.
   - Custom domain configuration, SSL/TLS, and relay mesh tuning.
-- [x] Perform security and cryptography audit (XSS sanitization, event signature verification, secret key memory hygiene).
+- [x] Perform security and cryptography audit (XSS sanitization, event signature verification, secret key memory hygiene). See `docs/SECURITY_AUDIT.md`.
+
+### Phase 8: v1.0.0 Product Gaps (PHO-3)
+- [x] Batch publishing: one upload batch is published as one Kind 20 event, signed once.
+- [x] Uploaders can delete their own photos (Kind 24242 delete authorization).
+- [x] Album owners can edit title, description, dates, location and cover. Edits keep the album's kind and identifier.
+- [x] Older events are loaded on demand (`/events/older`).
+- [x] Admin dashboard shows live metrics and relay/media checks. Public telemetry is at `/stats`.
+- [x] Turkish and English screens (`src/lib/i18n/tr.ts`, `src/lib/i18n/en.ts`, `/en/*` routes).
+- [ ] Translate the remaining form validation messages, which are Turkish only (PHO-39).
 
 ---
 
@@ -195,5 +215,5 @@ On `/album/[id]`:
 | **Styling** | Tailwind CSS | Utility-first, predictable styling with no CSS bloat |
 | **Component Docs** | Storybook 8+ | Isolated component development and state testing |
 | **Nostr Engine** | `@nostr/tools` | Official, audited TypeScript Nostr library |
-| **Media Backend** | Blossom Serverless (`media.emre.xyz`) | Decentralized, content-addressed, NIP-98 authenticated storage |
-| **Monetization** | WebLN + NWC (NIP-47) + LNURL | Frictionless Bitcoin Lightning payments |
+| **Media Backend** | Blossom (default `blossom.primal.net`, self-hostable) | Decentralized, content-addressed, Kind 24242 authenticated storage |
+| **Monetization** | WebLN + NWC (NIP-47) + LNURL | Organisation zaps today; prepaid fees planned |

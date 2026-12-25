@@ -1,8 +1,8 @@
 # Self-Hosting Guide: photo.emre.xyz
 
-> **photo.emre.xyz** is an open-source, sovereign, zero-database photo gallery and event media platform built on Astro SSR, Cloudflare Pages, Blossom serverless storage, and the Nostr protocol.
+> **photo.emre.xyz** is an open-source, sovereign, zero-database photo gallery and event media platform built on Astro SSR, Cloudflare Pages, Blossom media storage, and the Nostr protocol.
 
-This guide provides an end-to-end walkthrough for deploying your own instance of `photo.emre.xyz` and its companion Blossom media server on Cloudflare's global edge infrastructure.
+This guide provides an end-to-end walkthrough for deploying your own instance of `photo.emre.xyz` on Cloudflare's global edge infrastructure. It can also use your own Blossom media server.
 
 ---
 
@@ -19,16 +19,16 @@ This guide provides an end-to-end walkthrough for deploying your own instance of
                       │     Cloudflare Pages (SSR)      │
                       │  - Astro 5 SSR Runtime          │
                       │  - Cloudflare Cache API (SWR)   │
-                      │  - Dynamic Edge Watermarking    │
+                      │  - Planned: Edge Watermarking   │
                       └────────┬───────────────┬────────┘
                                │               │
        Nostr Queries & Events  │               │ Media Blobs (PUT/GET)
-       (NIP-01/52/94/57)       ▼               ▼ (NIP-98 Auth)
+       (NIP-01/20/52/57)       ▼               ▼ (Kind 24242, NIP-98 fallback)
        ┌────────────────────────────┐    ┌────────────────────────────┐
-       │      Nostr Relay Mesh      │    │ Blossom Serverless Worker  │
-       │ ────────────────────────── │    │ (media.your.xyz)           │
-       │ Primary: relay.your.xyz    │    │ ────────────────────────── │
-       │ Global:  relay.damus.io    │    │ Backed by Cloudflare R2    │
+       │      Nostr Relay Mesh      │    │ Blossom Server             │
+       │ ────────────────────────── │    │ (default blossom.primal.net│
+       │ Primary: relay.your.xyz    │    │  or your own, e.g.         │
+       │ Global:  relay.damus.io    │    │  media.your.xyz on R2)     │
        │          relay.primal.net  │    └────────────────────────────┘
        │          nos.lol           │
        └────────────────────────────┘
@@ -50,9 +50,9 @@ Before starting, ensure you have:
 
 ---
 
-## 2. Deploying Blossom Serverless Media Storage
+## 2. Blossom Media Storage (Optional Own Server)
 
-`photo.emre.xyz` stores media as content-addressed SHA-256 blobs on a private Blossom server. We recommend [`Nostr-org-tr/blossom-serverless`](https://github.com/Nostr-org-tr/blossom-serverless), which runs as a Cloudflare Worker backed by an R2 bucket.
+`photo.emre.xyz` stores media as content-addressed SHA-256 blobs on a Blossom server. By default it uses the public `https://blossom.primal.net`, so you can skip this section. Run your own server if you want the media to stay under your control. We recommend [`Nostr-org-tr/blossom-serverless`](https://github.com/Nostr-org-tr/blossom-serverless), which runs as a Cloudflare Worker backed by an R2 bucket.
 
 ### Step 2.1: Clone and Configure Blossom Serverless
 
@@ -100,6 +100,15 @@ In the Cloudflare Dashboard:
 2. Click **Add Custom Domain** and set `media.yourdomain.xyz`.
 3. Cloudflare will automatically provision SSL certificates.
 
+### Step 2.5: Point photo.emre.xyz at Your Blossom Server
+
+The app does not read a Blossom URL from an environment variable. The default server is a constant:
+
+- `DEFAULT_BLOSSOM_SERVER_URL` in `src/lib/blossom/servers.ts` (default `https://blossom.primal.net`). Change it to `https://media.yourdomain.xyz` to make your server the default.
+- Optionally add your server to `CURATED_BLOSSOM_SERVERS` in the same file so users can pick it.
+
+Users can also enter a custom Blossom URL in the upload screen. Uploads send a Kind 24242 (BUD-11) authorization and fall back to NIP-98 if the server rejects it.
+
 ---
 
 ## 3. Configuring and Deploying photo.emre.xyz
@@ -113,7 +122,7 @@ cd photo.emre.xyz
 
 ### Step 3.2: Environment Configuration
 
-Copy the example configuration or set environment variables:
+Install dependencies and verify the Node version:
 
 ```bash
 # Verify Node version using nvm
@@ -123,24 +132,28 @@ nvm use
 npm install
 ```
 
-Set your instance variables in `wrangler.jsonc`:
+Copy `.env.example` to `.env`, then set the variables below. The browser bundle reads these values at build time (`import.meta.env`), so set them before `make build`.
 
-```jsonc
-{
-  "name": "photo-emre-xyz",
-  "compatibility_date": "2024-09-23",
-  "compatibility_flags": ["nodejs_compat"],
-  "pages_build_output_dir": "./dist",
-  "vars": {
-    // Hex format public key of the instance administrator
-    "PUBLIC_ADMIN_PUBKEY": "your_hex_admin_pubkey_here",
-    // Base URL of your deployed Blossom server
-    "BLOSSOM_SERVER_URL": "https://media.yourdomain.xyz",
-    // Comma-separated list of Nostr relays for the mesh
-    "PUBLIC_DEFAULT_RELAYS": "wss://relay.yourdomain.xyz,wss://relay.damus.io,wss://relay.primal.net,wss://nos.lol"
-  }
-}
+```bash
+# Hex format public key of the instance administrator
+PUBLIC_ADMIN_PUBKEY=your_hex_admin_pubkey_here
+
+# Comma-separated Nostr relay mesh. Replaces the whole default list.
+PUBLIC_DEFAULT_RELAYS=wss://relay.yourdomain.xyz,wss://relay.damus.io,wss://relay.primal.net,wss://nos.lol
 ```
+
+| Variable | Read in | Default in code | Effect |
+| :--- | :--- | :--- | :--- |
+| `PUBLIC_ADMIN_PUBKEY` | `src/lib/nostr/config.ts` | `DEFAULT_ADMIN_PUBKEY` (the project author's key) | Grants `/admin` access and admin cache purges. **Set your own key.** |
+| `PUBLIC_DEFAULT_RELAYS` | `src/lib/nostr/config.ts` | `wss://relay.emre.xyz`, `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social` | Relay list for reads and publishing. Only `ws://` and `wss://` entries are kept. |
+| `PUBLIC_CACHE_RELAY_URL` | `src/lib/nostr/config.ts` | `wss://cache.nostr.org.tr` | Read-cache relay endpoint. |
+| `PUBLIC_USE_CACHE_RELAY` | `src/lib/nostr/config.ts` | `true` | Set `false` to send reads straight to the relay list. |
+| `PUBLIC_PLATFORM_LUD16` | `src/lib/lightning/config.ts` | `delirehberi@emre.xyz` | Platform Lightning address, the default recipient in `src/lib/lightning/lnurl.ts`. Set your own before you enable paid features. |
+| `PUBLIC_TEST_MODE` | `src/lib/lightning/config.ts` | `true` (any value other than `false`) | While not `false`, platform fees are 0 sats. Has no effect on pages today, because the payment gate is not connected. |
+
+Two values in older examples have no effect and can be removed: `BLOSSOM_SERVER_URL` (see Step 2.5) and `PUBLIC_SITE_URL`. The site URL is the `site` option in `astro.config.mjs`.
+
+`wrangler.jsonc` sets the Pages project `name` and the `compatibility_date`. Update both for your Cloudflare account before you deploy.
 
 ### Step 3.3: Build the Application
 
@@ -167,6 +180,7 @@ make deploy
 1. In the Cloudflare Dashboard, go to **Workers & Pages** -> **photo-emre-xyz** -> **Custom domains**.
 2. Click **Set up a custom domain** (e.g. `photo.yourdomain.xyz`).
 3. Cloudflare configures the DNS CNAME record and provisions SSL automatically.
+4. Set `site` in `astro.config.mjs` to the same domain. It is the site URL the app is built for.
 
 ---
 
@@ -180,25 +194,32 @@ make deploy
    - Recommended software: `strfry` or `nostr-rs-relay`.
 2. **Federated Global Relays (`wss://relay.damus.io`, `wss://relay.primal.net`, `wss://nos.lol`)**:
    - Provide redundancy and censorship-resistant discoverability worldwide.
+3. **Cache Relay (`wss://cache.nostr.org.tr`)**:
+   - Read queries use it by default. Set `PUBLIC_USE_CACHE_RELAY=false` to turn it off, or `PUBLIC_CACHE_RELAY_URL` to use your own.
 
 ### Event Kinds Checklist:
 - **Kind 0**: Organization profile & NIP-05 verification.
-- **Kind 31922**: NIP-52 Calendar Event Albums (with parameterized `d` tags).
-- **Kind 1063**: NIP-94 File Metadata (SHA-256 content addressing & dimensions).
-- **Kind 27235**: NIP-98 HTTP upload authorization.
-- **Kind 9735**: NIP-57 Zap Receipts for payment proof.
+- **Kind 20**: NIP-68 photo batches. One event per upload, with `imeta` tags per photo.
+- **Kind 31922**: NIP-52 date-based calendar event albums (with parameterized `d` tags).
+- **Kind 31923**: NIP-52 time-based calendar event albums. Shown and edited in place.
+- **Kind 31924**: NIP-52 monthly calendar lists (federated curation).
+- **Kind 1063**: NIP-94 file metadata. Read for older photos; new uploads use Kind 20.
+- **Kind 10063**: Blossom server list. Used to offer a user's own servers.
+- **Kind 24242**: Blossom upload and delete authorization (BUD-11).
+- **Kind 27235**: NIP-98 HTTP authorization for admin actions, cache purges, and the Blossom fallback.
+- **Kind 9735**: NIP-57 zap receipts for organisation zaps.
 
 ---
 
 ## 5. Edge Caching & Invalidation Architecture
 
 ### Edge Cache Policy:
-- Public galleries (`/album/*`) and media download endpoints (`/api/download/*`) are cached via Cloudflare Cache API (`caches.default`) with SWR headers:
+- Public SSR pages and read-only endpoints listed in `isCacheableRoute` (`src/lib/security/headers.ts`) are cached via Cloudflare Cache API (`caches.default`) with SWR headers:
   ```http
   Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300
   X-Cache: HIT | MISS
   ```
-- Admin endpoints (`/admin/*`, `/api/admin/*`) are strictly non-cached (`Cache-Control: private, no-store`).
+- Admin endpoints (`/admin/*`, `/api/admin/*`), cache manipulation endpoints (`/api/cache/*`) and `/events/create` are never cached (`Cache-Control: private, no-cache, no-store, must-revalidate`).
 
 ### Instant Edge Invalidation:
 When new photos or albums are published, the client issues a `POST` to `/api/cache/invalidate`:
@@ -208,7 +229,7 @@ curl -X POST https://photo.yourdomain.xyz/api/cache/invalidate \
   -H "Authorization: Nostr <base64-signed-event>" \
   -d '{"coordinate": "31922:<pubkey>:<album-slug>"}'
 ```
-This purges Cloudflare's edge cache immediately across global PoPs.
+This purges the album's pages and the listing pages derived from it. Non-admin signers may purge only coordinates under their own pubkey.
 
 ---
 
@@ -218,8 +239,17 @@ After deployment, verify that all systems operate correctly:
 
 - [ ] **Homepage Loads**: Visit `https://photo.yourdomain.xyz` (HTTP 200).
 - [ ] **Security Headers**: Inspect response headers for CSP, HSTS, `X-Content-Type-Options: nosniff`.
-- [ ] **Edge Caching**: Reload `/album/demo-album` and confirm `X-Cache: HIT`.
+- [ ] **Edge Caching**: Reload `/events` and confirm `X-Cache: HIT` on the second request.
 - [ ] **Nostr Login**: Authenticate with NIP-07 extension or NIP-46 Bunker.
-- [ ] **Admin Gate**: Sign into `/admin` with `ADMIN_PUBKEY` and verify keypair creation.
-- [ ] **Blossom Upload**: Upload a test photo; confirm SHA-256 hash and Kind 1063 broadcast.
-- [ ] **Dynamic Watermark**: Request `/api/download/:hash` and verify content-owner watermark.
+- [ ] **Admin Gate**: Sign into `/admin` with `PUBLIC_ADMIN_PUBKEY` and verify keypair creation.
+- [ ] **Blossom Upload**: Upload a test photo to your chosen Blossom server; confirm the SHA-256 hash and the Kind 20 broadcast.
+
+---
+
+## 7. Not Yet Available
+
+These features are planned and are not part of a deployment yet:
+
+- **Watermarked downloads** (`/api/download/:hash`): no route exists. Downloads serve the original file.
+- **Prepaid Lightning fees** (100 / 100 / 21 sats with an admin exemption): the rate module exists, but no page uses it.
+- **Unlisted encrypted albums**: the generator exists, but no screen uses it.
