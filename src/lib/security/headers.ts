@@ -67,14 +67,24 @@ export function serializeJsonLd(
   return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
 
+const TRAILING_SLASHES_PATTERN = /\/+$/;
+
+/**
+ * Reduces a pathname to its canonical form: trailing slashes are dropped and
+ * the English locale prefix is removed, so `/en/events/` becomes `/events`.
+ */
 export function normalizePath(pathname: string): string {
-  if (pathname === '/en' || pathname === '/en/') {
+  const withoutTrailingSlash =
+    pathname.length > 1
+      ? pathname.replace(TRAILING_SLASHES_PATTERN, '') || '/'
+      : pathname;
+  if (withoutTrailingSlash === '/en') {
     return '/';
   }
-  if (pathname.startsWith('/en/')) {
-    return pathname.slice(3);
+  if (withoutTrailingSlash.startsWith('/en/')) {
+    return withoutTrailingSlash.slice(3);
   }
-  return pathname;
+  return withoutTrailingSlash;
 }
 
 /**
@@ -98,12 +108,16 @@ export function isCacheableRoute(pathname: string, method: string): boolean {
     return false;
   }
 
-  // Cacheable public SSR routes
+  // Cacheable public SSR routes and read-only JSON/XML endpoints
   return (
     path === '/' ||
     path === '/events' ||
     path === '/about' ||
     path === '/contact' ||
+    path === '/policy' ||
+    path === '/stats' ||
+    path === '/api/stats' ||
+    path === '/sitemap.xml' ||
     path.startsWith('/album') ||
     path.startsWith('/org')
   );

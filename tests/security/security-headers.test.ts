@@ -47,6 +47,13 @@ describe('Production HTTP Security Headers & Edge Cache Routing', () => {
       expect(normalizePath('/events')).toBe('/events');
       expect(normalizePath('/album/berlin')).toBe('/album/berlin');
     });
+
+    it('drops trailing slashes, including after the locale prefix', () => {
+      expect(normalizePath('/events/')).toBe('/events');
+      expect(normalizePath('/en/events/')).toBe('/events');
+      expect(normalizePath('/album/berlin/')).toBe('/album/berlin');
+      expect(normalizePath('/stats/')).toBe('/stats');
+    });
   });
 
   describe('isCacheableRoute', () => {
@@ -61,6 +68,27 @@ describe('Production HTTP Security Headers & Edge Cache Routing', () => {
       expect(isCacheableRoute('/org/npub1xyz', 'GET')).toBe(true);
     });
 
+    it('caches policy, stats and sitemap routes including localized variants', () => {
+      expect(isCacheableRoute('/policy', 'GET')).toBe(true);
+      expect(isCacheableRoute('/en/policy', 'GET')).toBe(true);
+      expect(isCacheableRoute('/stats', 'GET')).toBe(true);
+      expect(isCacheableRoute('/en/stats', 'GET')).toBe(true);
+      expect(isCacheableRoute('/api/stats', 'GET')).toBe(true);
+      expect(isCacheableRoute('/sitemap.xml', 'GET')).toBe(true);
+    });
+
+    it('treats trailing-slash variants of cacheable routes as cacheable', () => {
+      expect(isCacheableRoute('/events/', 'GET')).toBe(true);
+      expect(isCacheableRoute('/en/events/', 'GET')).toBe(true);
+      expect(isCacheableRoute('/policy/', 'GET')).toBe(true);
+      expect(isCacheableRoute('/api/stats/', 'GET')).toBe(true);
+      expect(isCacheableRoute('/album/summit-2026/', 'GET')).toBe(true);
+    });
+
+    it('matches the stats endpoints exactly rather than by prefix', () => {
+      expect(isCacheableRoute('/api/statsfoo', 'GET')).toBe(false);
+    });
+
     it('strictly forbids caching of admin, mutation, and creation endpoints', () => {
       expect(isCacheableRoute('/admin', 'GET')).toBe(false);
       expect(isCacheableRoute('/en/admin', 'GET')).toBe(false);
@@ -68,6 +96,15 @@ describe('Production HTTP Security Headers & Edge Cache Routing', () => {
       expect(isCacheableRoute('/api/cache/invalidate', 'POST')).toBe(false);
       expect(isCacheableRoute('/events/create', 'GET')).toBe(false);
       expect(isCacheableRoute('/en/events/create', 'GET')).toBe(false);
+    });
+
+    it('never caches signed API, admin and trailing-slash admin routes', () => {
+      expect(isCacheableRoute('/api/cache/invalidate', 'GET')).toBe(false);
+      expect(isCacheableRoute('/api/cache/invalidate/', 'GET')).toBe(false);
+      expect(isCacheableRoute('/api/admin/verify', 'GET')).toBe(false);
+      expect(isCacheableRoute('/admin/', 'GET')).toBe(false);
+      expect(isCacheableRoute('/en/admin/', 'GET')).toBe(false);
+      expect(isCacheableRoute('/events/create/', 'GET')).toBe(false);
     });
 
     it('rejects all non-GET methods regardless of path', () => {

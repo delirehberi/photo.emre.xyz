@@ -29,8 +29,11 @@ export interface CacheEntry {
   expiresAt: number;
 }
 
+const TRAILING_SLASHES_PATTERN = /\/+$/;
+
 /**
- * Normalizes a URL or path to a canonical cache key URL.
+ * Normalizes a URL or path to a canonical cache key URL. Trailing slashes are
+ * dropped from the path so `/events` and `/events/` share one cache entry.
  */
 export function normalizeCacheKey(
   urlOrPath: string,
@@ -39,10 +42,22 @@ export function normalizeCacheKey(
   try {
     const parsed = new URL(urlOrPath, origin);
     parsed.hash = '';
+    if (parsed.pathname.length > 1) {
+      parsed.pathname =
+        parsed.pathname.replace(TRAILING_SLASHES_PATTERN, '') || '/';
+    }
     return parsed.toString();
   } catch {
     return `${origin.replace(/\/+$/, '')}/${urlOrPath.replace(/^\/+/, '')}`;
   }
+}
+
+/**
+ * Resolves a request or URL to the canonical key used by the edge cache, so
+ * requests that differ only in trailing slashes address the same entry.
+ */
+function toCacheKey(request: Request | string): string {
+  return normalizeCacheKey(typeof request === 'string' ? request : request.url);
 }
 
 /**
@@ -88,8 +103,7 @@ export class EdgeCacheManager {
    * Matches a request against the edge cache.
    */
   public async match(request: Request | string): Promise<Response | null> {
-    const key =
-      typeof request === 'string' ? normalizeCacheKey(request) : request;
+    const key = toCacheKey(request);
     const cfCache = this.getCfCache();
 
     if (cfCache) {
@@ -107,17 +121,15 @@ export class EdgeCacheManager {
     }
 
     // Fallback: In-memory cache for development/test runtimes
-    const urlString =
-      typeof request === 'string' ? normalizeCacheKey(request) : request.url;
-    const memoryEntry = this.memoryCache.get(urlString);
+    const memoryEntry = this.memoryCache.get(key);
     if (memoryEntry) {
       if (Date.now() < memoryEntry.expiresAt) {
         // Promote accessed key to most recent in LRU order
-        this.memoryCache.delete(urlString);
-        this.memoryCache.set(urlString, memoryEntry);
+        this.memoryCache.delete(key);
+        this.memoryCache.set(key, memoryEntry);
         return memoryEntry.response.clone();
       }
-      this.memoryCache.delete(urlString);
+      this.memoryCache.delete(key);
     }
 
     return null;
@@ -173,8 +185,7 @@ export class EdgeCacheManager {
       headers,
     });
 
-    const key =
-      typeof request === 'string' ? normalizeCacheKey(request) : request;
+    const key = toCacheKey(request);
     const cfCache = this.getCfCache();
 
     if (cfCache) {
@@ -188,12 +199,9 @@ export class EdgeCacheManager {
       }
     }
 
-    const urlString =
-      typeof request === 'string' ? normalizeCacheKey(request) : request.url;
-
     // LRU eviction: if at capacity and key doesn't exist, remove oldest (first) entry
     if (
-      !this.memoryCache.has(urlString) &&
+      !this.memoryCache.has(key) &&
       this.memoryCache.size >= this.maxMemoryEntries
     ) {
       const oldestKey = this.memoryCache.keys().next().value;
@@ -203,8 +211,8 @@ export class EdgeCacheManager {
     }
 
     // Insert or update position
-    this.memoryCache.delete(urlString);
-    this.memoryCache.set(urlString, {
+    this.memoryCache.delete(key);
+    this.memoryCache.set(key, {
       response: cacheableResponse.clone(),
       expiresAt: Date.now() + (sMaxAge + swr) * 1000,
     });
@@ -221,10 +229,7 @@ export class EdgeCacheManager {
    * Deletes a cached entry from the edge cache.
    */
   public async delete(requestOrUrl: Request | string): Promise<boolean> {
-    const key =
-      typeof requestOrUrl === 'string'
-        ? normalizeCacheKey(requestOrUrl)
-        : requestOrUrl;
+    const key = toCacheKey(requestOrUrl);
     let deleted = false;
 
     const cfCache = this.getCfCache();
@@ -239,11 +244,7 @@ export class EdgeCacheManager {
       }
     }
 
-    const urlString =
-      typeof requestOrUrl === 'string'
-        ? normalizeCacheKey(requestOrUrl)
-        : requestOrUrl.url;
-    if (this.memoryCache.delete(urlString)) {
+    if (this.memoryCache.delete(key)) {
       deleted = true;
     }
 

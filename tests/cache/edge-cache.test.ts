@@ -31,6 +31,25 @@ describe('EdgeCacheManager & Cache Helpers', () => {
       const key = normalizeCacheKey('/test', 'https://custom.media.xyz');
       expect(key).toBe('https://custom.media.xyz/test');
     });
+
+    it('drops trailing slashes so slash variants share one key', () => {
+      expect(normalizeCacheKey('/events/')).toBe(
+        'https://photo.emre.xyz/events',
+      );
+      expect(normalizeCacheKey('/events//')).toBe(
+        'https://photo.emre.xyz/events',
+      );
+      expect(normalizeCacheKey('/events/?page=2')).toBe(
+        'https://photo.emre.xyz/events?page=2',
+      );
+    });
+
+    it('keeps the root path intact', () => {
+      expect(normalizeCacheKey('/')).toBe('https://photo.emre.xyz/');
+      expect(normalizeCacheKey('https://photo.emre.xyz/')).toBe(
+        'https://photo.emre.xyz/',
+      );
+    });
   });
 
   describe('buildEdgeCacheHeaders', () => {
@@ -80,6 +99,32 @@ describe('EdgeCacheManager & Cache Helpers', () => {
 
       const data = await cached?.json();
       expect(data).toEqual({ title: 'Demo Album' });
+    });
+
+    it('serves /events/ from the entry stored for /events', async () => {
+      await cacheManager.put(
+        'https://photo.emre.xyz/events',
+        new Response('Events Page', { status: 200 }),
+      );
+
+      const viaSlash = await cacheManager.match(
+        new Request('https://photo.emre.xyz/events/'),
+      );
+      expect(await viaSlash?.text()).toBe('Events Page');
+
+      const viaString = await cacheManager.match('/events/');
+      expect(viaString).not.toBeNull();
+    });
+
+    it('stores Request objects under the slashless key', async () => {
+      await cacheManager.put(
+        new Request('https://photo.emre.xyz/events/'),
+        new Response('Events Page', { status: 200 }),
+      );
+
+      expect(
+        await cacheManager.match('https://photo.emre.xyz/events'),
+      ).not.toBeNull();
     });
 
     it('does not cache non-200 responses', async () => {
