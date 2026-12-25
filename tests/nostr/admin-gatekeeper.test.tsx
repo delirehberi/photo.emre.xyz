@@ -203,7 +203,7 @@ describe('admin signed server gate', () => {
     }
     start();
     await vi.waitFor(() =>
-      expect(render()).toContain('Admin verification failed'),
+      expect(render()).toContain('Yönetici doğrulaması başarısız oldu'),
     );
     expect(render()).not.toContain(protectedContent);
   });
@@ -249,7 +249,7 @@ describe('admin signed server gate', () => {
     fetchMock.mockReturnValueOnce(response.promise);
     start();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(render()).toContain('Admin verification failed');
+    expect(render()).toContain('Yönetici doğrulaması başarısız oldu');
     response.resolve(Response.json({ challenge: 'late' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(render()).not.toContain(protectedContent);

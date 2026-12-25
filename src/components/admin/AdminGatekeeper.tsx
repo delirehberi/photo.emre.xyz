@@ -15,6 +15,7 @@ import { ShieldAlert, KeyRound, Lock, LogOut, Loader2 } from 'lucide-react';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { ADMIN_PUBKEY } from '@/lib/nostr/config';
 import { pubkeyToNpub } from '@/lib/nostr/keys';
+import { useI18n } from '@/lib/i18n/context';
 
 export interface AdminGatekeeperProps {
   children: React.ReactNode;
@@ -22,6 +23,8 @@ export interface AdminGatekeeperProps {
 
 export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
   const { user, signer, status, logout } = useAuth();
+  const { t } = useI18n();
+  const gate = t.adminGate;
   const verification = useAdminVerification({ user, signer, status });
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
@@ -31,11 +34,9 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
       <div className="flex min-h-[400px] flex-col items-center justify-center rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
         <Loader2 className="h-8 w-8 animate-spin text-amber-500 mb-3" />
         <p className="text-sm font-semibold text-zinc-800">
-          Kriptografik kimlik doğrulanıyor...
+          {gate.verifyingTitle}
         </p>
-        <p className="text-xs text-zinc-500 mt-1">
-          Nostr imzalayıcı durumu kontrol ediliyor
-        </p>
+        <p className="text-xs text-zinc-500 mt-1">{gate.verifyingDesc}</p>
       </div>
     );
   }
@@ -47,10 +48,9 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 mb-4">
           <Lock className="h-6 w-6" />
         </div>
-        <h2 className="text-lg font-bold text-zinc-900">Yönetici Girişi</h2>
+        <h2 className="text-lg font-bold text-zinc-900">{gate.loginTitle}</h2>
         <p className="text-xs text-zinc-500 mt-2 leading-relaxed">
-          Yönetim paneli platform sahibine ve yetkili anahtara özeldir. NIP-07
-          eklentiniz (Alby/nos2x), Bunker veya nsec anahtarınız ile bağlanın.
+          {gate.loginDesc}
         </p>
 
         <div className="mt-6 flex flex-col gap-3">
@@ -61,7 +61,7 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
             onClick={() => setAuthModalOpen(true)}
           >
             <KeyRound className="h-4 w-4 text-amber-400" />
-            Yönetici Anahtarıyla Bağlan
+            {gate.connectBtn}
           </Button>
         </div>
 
@@ -78,9 +78,9 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
     return (
       <div role="alert" className="mx-auto max-w-md p-8 text-center">
         <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-rose-600" />
-        <p>Admin verification failed. Please reconnect and try again.</p>
+        <p>{gate.verifyFailed}</p>
         <Button className="mt-4" onClick={logout}>
-          Disconnect
+          {gate.disconnect}
         </Button>
       </div>
     );
@@ -102,18 +102,18 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
         </div>
         <div className="flex items-center justify-center gap-2 mb-2">
           <h2 className="text-lg font-bold text-zinc-900">
-            Yetkisiz Nostr Anahtarı
+            {gate.unauthorizedTitle}
           </h2>
-          <Badge variant="destructive">Erişim Reddedildi</Badge>
+          <Badge variant="destructive">{gate.accessDenied}</Badge>
         </div>
         <p className="text-xs text-zinc-500 leading-relaxed max-w-sm mx-auto">
-          Mevcut bağlı kimliğiniz platform yönetimi için yetkilendirilmemiştir.
+          {gate.unauthorizedDesc}
         </p>
 
         <div className="mt-5 space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-left text-xs">
           <div>
             <span className="text-[11px] text-zinc-500 block">
-              Bağlı Kimliğiniz:
+              {gate.connectedIdentity}
             </span>
             <span className="font-mono text-zinc-800 break-all">
               {user.npub}
@@ -121,7 +121,7 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
           </div>
           <div className="pt-2 border-t border-zinc-200">
             <span className="text-[11px] text-zinc-500 block">
-              Yetkili Yönetici npub:
+              {gate.authorizedNpub}
             </span>
             <span className="font-mono text-amber-700 break-all font-medium">
               {adminNpub}
@@ -137,7 +137,7 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
             onClick={() => setAuthModalOpen(true)}
           >
             <KeyRound className="h-3.5 w-3.5 text-zinc-500" />
-            Anahtarı Değiştir
+            {gate.changeKey}
           </Button>
           <Button
             variant="secondary"
@@ -146,7 +146,7 @@ export function AdminGatekeeper({ children }: AdminGatekeeperProps) {
             onClick={logout}
           >
             <LogOut className="h-3.5 w-3.5" />
-            Bağlantıyı Kes
+            {gate.disconnect}
           </Button>
         </div>
 

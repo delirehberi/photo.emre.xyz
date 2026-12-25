@@ -26,6 +26,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/lib/nostr/auth/context';
+import { getLocalizedPath, useI18n } from '@/lib/i18n/context';
 import {
   createEventAlbumTemplate,
   parseEventAlbum,
@@ -113,6 +114,10 @@ export function slugify(text: string): string {
 
 export function EventAlbumCreator() {
   const { signer } = useAuth();
+  const { t, locale } = useI18n();
+  const ev = t.eventCreator;
+  const albumHref = (identifier: string) =>
+    getLocalizedPath(`/album/${identifier}`, locale);
   const { selectedServerUrl, setSelectedServerUrl } = useBlossomServer();
 
   // Form Fields
@@ -176,22 +181,18 @@ export function EventAlbumCreator() {
       const targetRelays = Array.from(
         new Set([...DEFAULT_RELAYS, ...(resolved.relays || [])]),
       );
-      const ev = await pool.queryOne(targetRelays, resolved.filter, {
+      const fetchedEvent = await pool.queryOne(targetRelays, resolved.filter, {
         timeoutMs: 6000,
       });
 
-      if (!ev) {
-        throw new Error(
-          'Etkinlik belirtilen rölelerde bulunamadı. Lütfen kimliği veya röleleri kontrol ediniz.',
-        );
+      if (!fetchedEvent) {
+        throw new Error(ev.eventNotFound);
       }
 
-      const parsed = parseEventAlbum(ev);
+      const parsed = parseEventAlbum(fetchedEvent);
       setFetchedEventAlbum(parsed);
     } catch (err: unknown) {
-      setImportError(
-        err instanceof Error ? err.message : 'Etkinlik yüklenemedi.',
-      );
+      setImportError(err instanceof Error ? err.message : ev.eventLoadFailed);
     } finally {
       setIsFetchingEvent(false);
     }
@@ -199,9 +200,7 @@ export function EventAlbumCreator() {
 
   const handleAddEventToCalendarList = async () => {
     if (!signer || signer.type === 'readOnly') {
-      setImportError(
-        'Etkinliği takvime eklemek için lütfen aktif bir Nostr anahtarıyla giriş yapınız.',
-      );
+      setImportError(ev.signInToAdd);
       return;
     }
     if (!fetchedEventAlbum) return;
@@ -270,9 +269,10 @@ export function EventAlbumCreator() {
         });
       } catch (purgeErr: unknown) {
         setImportError(
-          `Takvim listesi güncellendi ancak önbellek temizlenemedi: ${
-            purgeErr instanceof Error ? purgeErr.message : String(purgeErr)
-          }`,
+          ev.listPurgeFailed.replace(
+            '{message}',
+            purgeErr instanceof Error ? purgeErr.message : String(purgeErr),
+          ),
         );
         return;
       }
@@ -284,20 +284,18 @@ export function EventAlbumCreator() {
       });
 
       setImportSuccessMessage(
-        `"${fetchedEventAlbum.title}" etkinliği başarıyla ${targetMonthDTag} takvim listenize eklendi ve genel dizine yayınlandı!`,
+        ev.importSuccess
+          .replace('{title}', fetchedEventAlbum.title)
+          .replace('{month}', targetMonthDTag),
       );
 
       setTimeout(() => {
         if (typeof window !== 'undefined') {
-          window.location.href = `/album/${targetNaddr}`;
+          window.location.href = albumHref(targetNaddr);
         }
       }, 2000);
     } catch (err: unknown) {
-      setImportError(
-        err instanceof Error
-          ? err.message
-          : 'Takvim listesi güncellenirken hata oluştu.',
-      );
+      setImportError(err instanceof Error ? err.message : ev.listUpdateFailed);
     } finally {
       setIsAddingToList(false);
     }
@@ -309,13 +307,13 @@ export function EventAlbumCreator() {
 
     const targetDTag =
       publishedEvent.tags.find((t) => t[0] === 'd')?.[1] || dTag.trim();
-    let targetUrl = `/album/${encodeURIComponent(targetDTag)}`;
+    let targetUrl = albumHref(encodeURIComponent(targetDTag));
     try {
       const naddr = encodeAlbumNaddr({
         pubkey: publishedEvent.pubkey,
         dTag: targetDTag,
       });
-      targetUrl = `/album/${naddr}`;
+      targetUrl = albumHref(naddr);
     } catch {
       // Fallback if encoding fails
     }
@@ -332,7 +330,7 @@ export function EventAlbumCreator() {
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [redirectCountdown, publishedEvent, dTag]);
+  }, [redirectCountdown, publishedEvent, dTag, locale]);
 
   const handleTitleChange = (val: string) => {
     setTitle(val);
@@ -388,7 +386,7 @@ export function EventAlbumCreator() {
           ),
         );
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Analiz başarısız';
+        const msg = err instanceof Error ? err.message : ev.analysisFailed;
         setAttachedPhotos((prev) =>
           prev.map((p) =>
             p.id === item.id ? { ...p, status: 'error', error: msg } : p,
@@ -439,16 +437,14 @@ export function EventAlbumCreator() {
       if (!validationResult.success) {
         const firstError =
           validationResult.error.issues[0]?.message ||
-          'Lütfen form alanlarını kontrol ediniz.';
+          t.admin.formCheckFallback;
         setErrorMessage(firstError);
         return;
       }
     }
 
     if (!signer || signer.type === 'readOnly') {
-      setErrorMessage(
-        'Etkinlik yayınlamak için aktif bir Nostr imzalayıcısı gereklidir.',
-      );
+      setErrorMessage(ev.signerRequired);
       return;
     }
 
@@ -536,7 +532,7 @@ export function EventAlbumCreator() {
             failedPhotosCount++;
             const valErrMsg =
               photoValidation.error.issues[0]?.message ||
-              'Fotoğraf doğrulaması başarısız';
+              ev.photoValidationFailed;
             setAttachedPhotos((prev) =>
               prev.map((p) =>
                 p.id === item.id
@@ -600,9 +596,7 @@ export function EventAlbumCreator() {
           } catch (uploadErr) {
             failedPhotosCount++;
             const errMsg =
-              uploadErr instanceof Error
-                ? uploadErr.message
-                : 'Yükleme başarısız';
+              uploadErr instanceof Error ? uploadErr.message : ev.uploadFailed;
             setAttachedPhotos((prev) =>
               prev.map((p) =>
                 p.id === item.id ? { ...p, status: 'error', error: errMsg } : p,
@@ -648,12 +642,10 @@ export function EventAlbumCreator() {
 
         if (failedPhotosCount > 0) {
           setErrorMessage(
-            `Etkinlik albümü yayınlandı fakat ${failedPhotosCount} fotoğraf yüklenemedi. Başarılı fotoğraflar tek bir Kind 20 olayıyla yayınlandı. Kalan fotoğrafları yeniden deneyebilirsiniz.`,
+            ev.partialFailure.replace('{count}', String(failedPhotosCount)),
           );
         } else if (successfulUploads.length === 0) {
-          setErrorMessage(
-            'Etkinlik albümü yayınlandı fakat fotoğraflar Blossom sunucusuna aktarılamadı. Lütfen sunucu yetkilerini kontrol ediniz ve kalan fotoğrafları yeniden deneyiniz.',
-          );
+          setErrorMessage(ev.blossomFailure);
         } else {
           if (typeof window !== 'undefined') {
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -685,9 +677,10 @@ export function EventAlbumCreator() {
           setErrorMessage((current) =>
             [
               current,
-              `Etkinlik yayınlandı ancak önbellek temizlenemedi: ${
-                invalErr instanceof Error ? invalErr.message : String(invalErr)
-              }`,
+              ev.eventPurgeFailed.replace(
+                '{message}',
+                invalErr instanceof Error ? invalErr.message : String(invalErr),
+              ),
             ]
               .filter(Boolean)
               .join(' '),
@@ -696,7 +689,7 @@ export function EventAlbumCreator() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorMessage(`Yayınlama başarısız oldu: ${msg}`);
+      setErrorMessage(t.admin.publishFailed.replace('{message}', msg));
     } finally {
       setBroadcasting(false);
       setBroadcastPhase('idle');
@@ -710,13 +703,8 @@ export function EventAlbumCreator() {
           <Calendar className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-lg font-bold text-zinc-900">
-            Yeni Etkinlik Albümü Oluştur
-          </h2>
-          <p className="text-xs text-zinc-500">
-            Nostr röle ağına 'event-album' etiketli Kind 31922 takvim albümü
-            yayınlar ve fotoğraflarınızı Blossom sunucusuna yükler.
-          </p>
+          <h2 className="text-lg font-bold text-zinc-900">{ev.heading}</h2>
+          <p className="text-xs text-zinc-500">{ev.intro}</p>
         </div>
       </div>
 
@@ -736,7 +724,7 @@ export function EventAlbumCreator() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div className="flex items-center gap-2 text-emerald-800 font-semibold text-sm">
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>Etkinlik Albümü Başarıyla Yayınlandı!</span>
+              <span>{ev.createdTitle}</span>
             </div>
             {redirectCountdown !== null &&
               (() => {
@@ -749,10 +737,10 @@ export function EventAlbumCreator() {
                 });
                 return (
                   <a
-                    href={`/album/${naddr}`}
+                    href={albumHref(naddr)}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors shadow-xs w-fit"
                   >
-                    <span>Hemen Git</span>
+                    <span>{ev.goNow}</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </a>
                 );
@@ -763,35 +751,37 @@ export function EventAlbumCreator() {
             <div className="flex items-center gap-2 rounded-lg bg-emerald-100/90 border border-emerald-300/70 px-3 py-2 text-xs text-emerald-900 font-medium">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-700 shrink-0" />
               <span>
-                <strong>{redirectCountdown}</strong> saniye içinde etkinlik
-                detay sayfasına yönlendiriliyorsunuz...
+                <strong>{redirectCountdown}</strong> {ev.redirectSuffix}
               </span>
             </div>
           )}
 
           <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-zinc-500">Yazar Pubkey:</span>
+              <span className="text-zinc-500">{t.admin.broadcastAuthor}</span>
               <span className="font-mono text-zinc-800">
                 {publishedEvent.pubkey.slice(0, 16)}...
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-zinc-500">Olay Kimliği:</span>
+              <span className="text-zinc-500">{t.admin.broadcastEventId}</span>
               <span className="font-mono text-zinc-800">
                 {publishedEvent.id.slice(0, 16)}...
               </span>
             </div>
             {publishedPhotos.length > 0 && (
               <div className="flex items-center justify-between pt-1 border-t border-zinc-100">
-                <span className="text-zinc-500">Yüklenen Fotoğraflar:</span>
+                <span className="text-zinc-500">{ev.uploadedPhotosLabel}</span>
                 <span className="font-semibold text-emerald-700">
-                  {publishedPhotos.length} fotoğraf Blossom sunucusuna yüklendi
+                  {ev.uploadedPhotosValue.replace(
+                    '{count}',
+                    String(publishedPhotos.length),
+                  )}
                 </span>
               </div>
             )}
             <div className="flex items-center justify-between pt-1 border-t border-zinc-100">
-              <span className="text-zinc-500">Nostr naddr:</span>
+              <span className="text-zinc-500">{ev.naddrLabel}</span>
               {(() => {
                 const targetDTag =
                   publishedEvent.tags.find((t) => t[0] === 'd')?.[1] ||
@@ -802,7 +792,7 @@ export function EventAlbumCreator() {
                 });
                 return (
                   <a
-                    href={`/album/${naddr}`}
+                    href={albumHref(naddr)}
                     className="text-amber-600 font-semibold font-mono hover:underline truncate max-w-[200px]"
                     title={naddr}
                   >
@@ -812,16 +802,18 @@ export function EventAlbumCreator() {
               })()}
             </div>
             <div className="flex items-center justify-between pt-1 border-t border-zinc-100 text-xs">
-              <span className="text-zinc-500">Kayıt Türü:</span>
+              <span className="text-zinc-500">
+                {t.admin.broadcastRegistration}
+              </span>
               <span className="font-medium text-emerald-700">
-                Beta: Ücretsiz
+                {t.admin.broadcastBetaFree}
               </span>
             </div>
           </div>
 
           <div className="space-y-1.5 pt-1">
             <span className="text-xs font-medium text-zinc-700 block">
-              Röle Yayılım Durumu:
+              {t.admin.broadcastRelayStatus}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-mono">
               {broadcastResults.map(({ relay, success }) => (
@@ -845,7 +837,7 @@ export function EventAlbumCreator() {
                       variant="outline"
                       className="text-[10px] px-1 py-0 text-zinc-400"
                     >
-                      Zaman Aşımı
+                      {t.admin.broadcastTimeout}
                     </Badge>
                   )}
                 </div>
@@ -867,7 +859,7 @@ export function EventAlbumCreator() {
           }`}
         >
           <Calendar className="h-4 w-4 text-amber-600" />
-          <span>Yeni Albüm Oluştur</span>
+          <span>{ev.tabCreate}</span>
         </button>
         <button
           type="button"
@@ -879,7 +871,7 @@ export function EventAlbumCreator() {
           }`}
         >
           <ListPlus className="h-4 w-4 text-amber-600" />
-          <span>Nostr ID / Bağlantısı ile Ekle</span>
+          <span>{ev.tabImport}</span>
         </button>
       </div>
 
@@ -888,15 +880,9 @@ export function EventAlbumCreator() {
           <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 text-xs text-amber-900 space-y-1.5">
             <div className="flex items-center gap-2 font-semibold">
               <Sparkles className="h-4 w-4 text-amber-600" />
-              <span>Nostr Etkinliğini Albüm Dizini Takvimine Ekle</span>
+              <span>{ev.importTitle}</span>
             </div>
-            <p className="text-zinc-600 leading-relaxed">
-              Ditto, Coracle, Amethyst veya başka bir Nostr istemcisinde
-              oluşturduğunuz etkinlikleri (Kind 31922 / 31923) etkinlik
-              bağlantısı veya naddr kimliği ile doğrudan aylık takvim listenize
-              ekleyin. Olay çoğaltılmaz; doğrudan orijinal etkinlik referans
-              gösterilir.
-            </p>
+            <p className="text-zinc-600 leading-relaxed">{ev.importDesc}</p>
           </div>
 
           {importError && (
@@ -918,7 +904,7 @@ export function EventAlbumCreator() {
               htmlFor="import-nostr-id"
               className="font-semibold text-zinc-800 block text-xs"
             >
-              Nostr Etkinlik Bağlantısı veya Kimliği *
+              {ev.importIdLabel}
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
@@ -926,7 +912,7 @@ export function EventAlbumCreator() {
                 <input
                   id="import-nostr-id"
                   type="text"
-                  placeholder="https://ditto.pub/naddr1... veya naddr1..., nevent1..."
+                  placeholder={ev.importPlaceholder}
                   value={importInput}
                   onChange={(e) => setImportInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -951,14 +937,10 @@ export function EventAlbumCreator() {
                 ) : (
                   <Search className="h-4 w-4" />
                 )}
-                <span>
-                  {isFetchingEvent ? 'Aranıyor...' : 'Etkinliği Getir'}
-                </span>
+                <span>{isFetchingEvent ? ev.fetching : ev.fetchBtn}</span>
               </Button>
             </div>
-            <p className="text-[11px] text-zinc-400">
-              Örnek: https://ditto.pub/naddr1qvzqqqrukvpzq3hnc... veya naddr1...
-            </p>
+            <p className="text-[11px] text-zinc-400">{ev.importExample}</p>
           </div>
 
           {fetchedEventAlbum && (
@@ -968,8 +950,8 @@ export function EventAlbumCreator() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <Badge variant="official" className="text-[10px]">
                       {fetchedEventAlbum.kind === 31923
-                        ? 'NIP-52 Zaman Bazlı (Kind 31923)'
-                        : 'NIP-52 Tarih Bazlı (Kind 31922)'}
+                        ? ev.kindTimeBased
+                        : ev.kindDateBased}
                     </Badge>
                     <span className="text-[11px] font-mono text-zinc-400 truncate max-w-[200px]">
                       d: {fetchedEventAlbum.dTag}
@@ -1001,7 +983,7 @@ export function EventAlbumCreator() {
                     <span>
                       {formatEventDateTime(
                         fetchedEventAlbum.startDate,
-                        'tr',
+                        locale,
                         fetchedEventAlbum.endDate,
                       )}
                     </span>
@@ -1016,7 +998,7 @@ export function EventAlbumCreator() {
                   </div>
                 )}
                 <div className="flex items-center gap-1.5 col-span-full">
-                  <span className="text-zinc-400">Hedef Takvim Listesi:</span>
+                  <span className="text-zinc-400">{ev.targetList}</span>
                   <span className="font-mono font-semibold text-zinc-800 bg-white px-2 py-0.5 rounded border border-zinc-200">
                     {formatMonthDTag(
                       fetchedEventAlbum.startDate ||
@@ -1027,10 +1009,7 @@ export function EventAlbumCreator() {
               </div>
 
               <div className="pt-3 border-t border-zinc-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div className="text-[11px] text-zinc-500">
-                  Etkinlik çoğaltılmayacak, doğrudan NIP-52 Kind 31924 listenize
-                  eklenecektir.
-                </div>
+                <div className="text-[11px] text-zinc-500">{ev.importNote}</div>
                 <Button
                   type="button"
                   variant="default"
@@ -1045,9 +1024,7 @@ export function EventAlbumCreator() {
                     <ListPlus className="h-4 w-4 text-amber-400" />
                   )}
                   <span>
-                    {isAddingToList
-                      ? 'Takvime Ekleniyor...'
-                      : 'Aylık Takvimime Ekle & Yayınla'}
+                    {isAddingToList ? ev.addingToCalendar : ev.addToCalendar}
                   </span>
                 </Button>
               </div>
@@ -1061,13 +1038,13 @@ export function EventAlbumCreator() {
               htmlFor="event-title"
               className="font-semibold text-zinc-800 block"
             >
-              Etkinlik Başlığı *
+              {ev.titleLabel}
             </label>
             <input
               id="event-title"
               type="text"
               required
-              placeholder="Speaking Club & Cosplay Topluluk Buluşması 2026"
+              placeholder={ev.titlePlaceholder}
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 focus:bg-white"
@@ -1079,13 +1056,13 @@ export function EventAlbumCreator() {
               htmlFor="event-summary"
               className="font-semibold text-zinc-800 block"
             >
-              Kısa Özet *
+              {ev.summaryLabel}
             </label>
             <input
               id="event-summary"
               type="text"
               required
-              placeholder="Üç günlük açık kaynak geliştirici maratonu ve atölyeler."
+              placeholder={ev.summaryPlaceholder}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 focus:bg-white"
@@ -1097,12 +1074,12 @@ export function EventAlbumCreator() {
               htmlFor="event-description"
               className="font-semibold text-zinc-800 block"
             >
-              Detaylı Açıklama
+              {ev.descriptionLabel}
             </label>
             <textarea
               id="event-description"
               rows={3}
-              placeholder="Etkinlik hakkında ayrıntılı bilgiler, sponsorlar ve program..."
+              placeholder={ev.descriptionPlaceholder}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 focus:bg-white resize-none"
@@ -1116,12 +1093,12 @@ export function EventAlbumCreator() {
                 className="font-semibold text-zinc-800 block flex items-center gap-1"
               >
                 <MapPin className="h-3 w-3 text-zinc-400" />
-                Konum / Şehir
+                {ev.locationLabel}
               </label>
               <input
                 id="event-location"
                 type="text"
-                placeholder="Berlin, Almanya"
+                placeholder={ev.locationPlaceholder}
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-zinc-50 border border-zinc-200 rounded-lg text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900 focus:bg-white"
@@ -1134,7 +1111,7 @@ export function EventAlbumCreator() {
                 className="font-semibold text-zinc-800 block flex items-center gap-1"
               >
                 <ImageIcon className="h-3 w-3 text-zinc-400" />
-                Kapak Görseli URL
+                {ev.coverLabel}
               </label>
               <input
                 id="event-cover"
@@ -1153,7 +1130,7 @@ export function EventAlbumCreator() {
                 htmlFor="event-start"
                 className="font-semibold text-zinc-800 block"
               >
-                Başlangıç Tarihi ve Saati
+                {ev.startLabel}
               </label>
               <input
                 id="event-start"
@@ -1169,7 +1146,7 @@ export function EventAlbumCreator() {
                 htmlFor="event-end"
                 className="font-semibold text-zinc-800 block"
               >
-                Bitiş Tarihi ve Saati
+                {ev.endLabel}
               </label>
               <input
                 id="event-end"
@@ -1187,7 +1164,7 @@ export function EventAlbumCreator() {
               className="font-semibold text-zinc-800 block flex items-center gap-1"
             >
               <Tag className="h-3 w-3 text-zinc-400" />
-              Etiketler (Virgülle ayırın, 'event-album' otomatik eklenir)
+              {ev.tagsLabel}
             </label>
             <input
               id="event-tags"
@@ -1204,17 +1181,16 @@ export function EventAlbumCreator() {
             <div className="flex items-center justify-between">
               <label className="font-semibold text-zinc-800 block flex items-center gap-1.5">
                 <UploadCloud className="h-4 w-4 text-amber-600" />
-                Etkinlik Fotoğrafları Ekle (İsteğe Bağlı)
+                {ev.photosSectionTitle}
               </label>
               <span className="text-[11px] text-zinc-500">
-                {attachedPhotos.length} fotoğraf seçildi
+                {ev.photosSelected.replace(
+                  '{count}',
+                  String(attachedPhotos.length),
+                )}
               </span>
             </div>
-            <p className="text-[11px] text-zinc-500">
-              Albüm oluşturulurken doğrudan fotoğraf yükleyebilirsiniz. Önce
-              etkinlik albümü (Kind 31922) yayınlanacak, ardından yüklenen
-              fotoğraflar tek bir Kind 20 olayıyla albüme bağlanacaktır.
-            </p>
+            <p className="text-[11px] text-zinc-500">{ev.photosHelp}</p>
 
             <div
               onDragOver={(e) => {
@@ -1254,13 +1230,11 @@ export function EventAlbumCreator() {
                 </div>
                 <div className="text-xs">
                   <span className="font-semibold text-zinc-900">
-                    Fotoğrafları buraya sürükleyin
+                    {ev.dropHere}
                   </span>{' '}
-                  <span className="text-zinc-500">veya dosya seçin</span>
+                  <span className="text-zinc-500">{ev.orChoose}</span>
                 </div>
-                <p className="text-[10px] text-zinc-400">
-                  JPEG, PNG, WebP (Otomatik hash hesaplanır ve EXIF ayıklanır)
-                </p>
+                <p className="text-[10px] text-zinc-400">{ev.formatsHint}</p>
               </div>
             </div>
 
@@ -1287,7 +1261,8 @@ export function EventAlbumCreator() {
                           handleRemovePhoto(item.id);
                         }}
                         className="absolute top-1 right-1 h-5 w-5 rounded-full bg-zinc-900/70 hover:bg-zinc-900 text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer"
-                        title="Kaldır"
+                        title={ev.removePhoto}
+                        aria-label={`${ev.removePhoto}: ${item.name}`}
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1297,7 +1272,7 @@ export function EventAlbumCreator() {
                     {item.status === 'hashing' && (
                       <div className="absolute inset-0 bg-zinc-900/60 flex flex-col items-center justify-center text-white p-1 text-[10px]">
                         <Loader2 className="h-4 w-4 animate-spin mb-1 text-amber-400" />
-                        <span>Analiz ediliyor...</span>
+                        <span>{ev.analyzing}</span>
                       </div>
                     )}
 
@@ -1318,7 +1293,7 @@ export function EventAlbumCreator() {
                       <div className="absolute inset-0 bg-rose-900/70 flex flex-col items-center justify-center text-white p-1 text-[10px] text-center">
                         <AlertCircle className="h-4 w-4 text-rose-300 mb-0.5" />
                         <span className="line-clamp-2 px-1">
-                          {item.error || 'Hata'}
+                          {item.error || ev.genericError}
                         </span>
                       </div>
                     )}
@@ -1360,12 +1335,14 @@ export function EventAlbumCreator() {
             <span>
               {broadcasting
                 ? broadcastPhase === 'event'
-                  ? 'Etkinlik Albümü Yayınlanıyor (1/2)...'
-                  : `Fotoğraflar Yükleniyor (${uploadedPhotosCount}/${attachedPhotos.length})...`
+                  ? ev.publishingEvent
+                  : ev.uploadingPhotos
+                      .replace('{done}', String(uploadedPhotosCount))
+                      .replace('{total}', String(attachedPhotos.length))
                 : publishedEvent &&
                     attachedPhotos.some((photo) => photo.status !== 'completed')
-                  ? 'Kalan Fotoğrafları Yeniden Dene'
-                  : 'Etkinlik Albümünü İmzala ve Yayınla (Beta: Ücretsiz)'}
+                  ? ev.retryRemaining
+                  : ev.submit}
             </span>
           </Button>
         </form>

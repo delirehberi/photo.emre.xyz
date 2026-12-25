@@ -24,6 +24,7 @@ import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS } from '@/lib/nostr/config';
 import type { NostrEvent } from '@/lib/nostr/types';
 import { KeypairRevealModal } from '@/components/auth/KeypairRevealModal';
+import { useI18n } from '@/lib/i18n/context';
 
 interface RelayBroadcastResult {
   relay: string;
@@ -31,6 +32,8 @@ interface RelayBroadcastResult {
 }
 
 export function OrganizationCreator() {
+  const { t } = useI18n();
+  const org = t.orgCreator;
   // Generated independent keypair for the organization
   const [generatedKeypair, setGeneratedKeypair] = useState<NostrKeypair | null>(
     null,
@@ -80,16 +83,13 @@ export function OrganizationCreator() {
 
     if (!validationResult.success) {
       const firstError =
-        validationResult.error.issues[0]?.message ||
-        'Lütfen form alanlarını kontrol ediniz.';
+        validationResult.error.issues[0]?.message || t.admin.formCheckFallback;
       setErrorMessage(firstError);
       return;
     }
 
     if (!generatedKeypair) {
-      setErrorMessage(
-        'Lütfen önce yeni organizasyon için bir anahtar çifti oluşturun ve kaydedin.',
-      );
+      setErrorMessage(org.keypairRequired);
       return;
     }
 
@@ -130,7 +130,7 @@ export function OrganizationCreator() {
       setPublishedEvent(signedEvent);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorMessage(`Yayınlama başarısız oldu: ${msg}`);
+      setErrorMessage(t.admin.publishFailed.replace('{message}', msg));
     } finally {
       setBroadcasting(false);
     }
@@ -143,12 +143,8 @@ export function OrganizationCreator() {
           <Building2 className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-lg font-bold text-zinc-900">
-            Organizasyon Profili Oluştur
-          </h2>
-          <p className="text-xs text-zinc-500">
-            Nostr ağına NIP-01 Kind 0 meta veri profili oluşturur ve yayınlar.
-          </p>
+          <h2 className="text-lg font-bold text-zinc-900">{org.title}</h2>
+          <p className="text-xs text-zinc-500">{org.subtitle}</p>
         </div>
       </div>
 
@@ -163,33 +159,35 @@ export function OrganizationCreator() {
         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
           <div className="flex items-center gap-2 text-emerald-800 font-semibold text-sm">
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            <span>Organizasyon Profili Başarıyla Yayınlandı!</span>
+            <span>{org.publishedTitle}</span>
           </div>
 
           <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-1 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-zinc-500">Yazar Pubkey:</span>
+              <span className="text-zinc-500">{t.admin.broadcastAuthor}</span>
               <span className="font-mono text-zinc-800">
                 {publishedEvent.pubkey.slice(0, 16)}...
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-zinc-500">Olay Kimliği:</span>
+              <span className="text-zinc-500">{t.admin.broadcastEventId}</span>
               <span className="font-mono text-zinc-800">
                 {publishedEvent.id.slice(0, 16)}...
               </span>
             </div>
             <div className="flex items-center justify-between pt-1 border-t border-zinc-100">
-              <span className="text-zinc-500">Kayıt Türü:</span>
+              <span className="text-zinc-500">
+                {t.admin.broadcastRegistration}
+              </span>
               <span className="font-medium text-emerald-700">
-                Beta: Ücretsiz
+                {t.admin.broadcastBetaFree}
               </span>
             </div>
           </div>
 
           <div className="space-y-1.5 pt-1">
             <span className="text-xs font-medium text-zinc-700 block">
-              Röle Yayılım Durumu:
+              {t.admin.broadcastRelayStatus}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-mono">
               {broadcastResults.map(({ relay, success }) => (
@@ -213,7 +211,7 @@ export function OrganizationCreator() {
                       variant="outline"
                       className="text-[10px] px-1 py-0 text-zinc-400"
                     >
-                      Zaman Aşımı
+                      {t.admin.broadcastTimeout}
                     </Badge>
                   )}
                 </div>
@@ -227,18 +225,15 @@ export function OrganizationCreator() {
         {/* Step 1: Organization Keypair */}
         <div className="space-y-2">
           <label className="font-semibold text-zinc-800 block">
-            1. Organizasyon Anahtar Çifti (Nostr Kimliği)
+            {org.step1Label}
           </label>
-          <p className="text-[11px] text-zinc-500">
-            Her organizasyon için tarayıcıda bağımsız bir Nostr anahtar çifti
-            (npub/nsec) üretilir. Organizasyon profili bu anahtar ile imzalanır.
-          </p>
+          <p className="text-[11px] text-zinc-500">{org.step1Desc}</p>
 
           <div className="mt-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 flex items-center justify-between gap-3">
             {generatedKeypair ? (
               <div>
                 <span className="text-zinc-500 block text-[11px]">
-                  Organizasyon npub:
+                  {org.orgNpub}
                 </span>
                 <span className="font-mono text-zinc-800 font-medium">
                   {generatedKeypair.npub.slice(0, 16)}...
@@ -246,9 +241,7 @@ export function OrganizationCreator() {
                 </span>
               </div>
             ) : (
-              <span className="text-zinc-500 text-xs">
-                Organizasyon için henüz anahtar üretilmedi.
-              </span>
+              <span className="text-zinc-500 text-xs">{org.noKeyYet}</span>
             )}
             <Button
               type="button"
@@ -258,9 +251,7 @@ export function OrganizationCreator() {
               onClick={handleStartGenerateKey}
             >
               <KeyRound className="h-3.5 w-3.5 text-amber-600" />
-              {generatedKeypair
-                ? 'Anahtarları İncele / Yeniden Üret'
-                : 'Yeni Anahtar Çifti Üret'}
+              {generatedKeypair ? org.reviewKeys : org.generateKey}
             </Button>
           </div>
         </div>
@@ -268,13 +259,13 @@ export function OrganizationCreator() {
         {/* Step 2: Metadata Fields */}
         <div className="space-y-3 pt-2">
           <label className="font-semibold text-zinc-800 block">
-            2. Profil Bilgileri (Kind 0)
+            {org.step2Label}
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label htmlFor="org-name" className="text-zinc-700 font-medium">
-                Organizasyon Kimliği / Rumuz *
+                {org.nameLabel}
               </label>
               <input
                 id="org-name"
@@ -292,7 +283,7 @@ export function OrganizationCreator() {
                 htmlFor="org-display-name"
                 className="text-zinc-700 font-medium"
               >
-                Görünen Ad
+                {org.displayNameLabel}
               </label>
               <input
                 id="org-display-name"
@@ -307,12 +298,12 @@ export function OrganizationCreator() {
 
           <div className="space-y-1">
             <label htmlFor="org-about" className="text-zinc-700 font-medium">
-              Açıklama / Hakkında
+              {org.aboutLabel}
             </label>
             <textarea
               id="org-about"
               rows={2}
-              placeholder="Açık kaynaklı etkinlik fotoğrafçılığı ve medya organizasyonu."
+              placeholder={org.aboutPlaceholder}
               value={about}
               onChange={(e) => setAbout(e.target.value)}
               className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-zinc-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-900 resize-none"
@@ -325,7 +316,7 @@ export function OrganizationCreator() {
                 htmlFor="org-picture"
                 className="text-zinc-700 font-medium"
               >
-                Avatar / Logo URL
+                {org.pictureLabel}
               </label>
               <input
                 id="org-picture"
@@ -339,7 +330,7 @@ export function OrganizationCreator() {
 
             <div className="space-y-1">
               <label htmlFor="org-banner" className="text-zinc-700 font-medium">
-                Banner Görseli URL
+                {org.bannerLabel}
               </label>
               <input
                 id="org-banner"
@@ -355,7 +346,7 @@ export function OrganizationCreator() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label htmlFor="org-nip05" className="text-zinc-700 font-medium">
-                NIP-05 Kimliği
+                {org.nip05Label}
               </label>
               <input
                 id="org-nip05"
@@ -369,7 +360,7 @@ export function OrganizationCreator() {
 
             <div className="space-y-1">
               <label htmlFor="org-lud16" className="text-zinc-700 font-medium">
-                Lightning Adresi (LUD-16)
+                {org.lud16Label}
               </label>
               <input
                 id="org-lud16"
@@ -386,7 +377,7 @@ export function OrganizationCreator() {
                 htmlFor="org-website"
                 className="text-zinc-700 font-medium"
               >
-                Web Sitesi
+                {org.websiteLabel}
               </label>
               <input
                 id="org-website"
@@ -412,9 +403,7 @@ export function OrganizationCreator() {
           ) : (
             <Building2 className="h-4 w-4 text-amber-400" />
           )}
-          {broadcasting
-            ? 'Röle Ağına Yayınlanıyor...'
-            : 'Profili İmzala ve Yayınla (Beta: Ücretsiz)'}
+          {broadcasting ? org.publishing : org.submit}
         </Button>
       </form>
 
