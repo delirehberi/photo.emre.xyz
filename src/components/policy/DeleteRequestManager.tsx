@@ -5,13 +5,14 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { Locale } from '@/lib/i18n/dictionary';
-import { getDictionary } from '@/lib/i18n/context';
+import { I18nProvider, getDictionary } from '@/lib/i18n/context';
 import {
   resolveUploaderKey,
   getClientLinks,
   buildDeleteRequestMessage,
 } from '@/lib/nostr/delete-request';
-import { useAuth } from '@/lib/nostr/auth/context';
+import { AuthProvider, useAuth } from '@/lib/nostr/auth/context';
+import { AuthModal } from '@/components/auth/AuthModal';
 import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS } from '@/lib/nostr/config';
 import {
@@ -27,6 +28,7 @@ import {
   Hash,
   Link as LinkIcon,
   FolderArchive,
+  LogIn,
   RefreshCw,
 } from 'lucide-react';
 
@@ -38,7 +40,22 @@ interface DeleteRequestManagerProps {
   initialUrl?: string;
 }
 
-export function DeleteRequestManager({
+/**
+ * Provides the auth and i18n contexts the DM flow depends on. Without the
+ * AuthProvider, useAuth() falls back to the default context and the direct DM
+ * button can never appear.
+ */
+export function DeleteRequestManager(props: DeleteRequestManagerProps) {
+  return (
+    <AuthProvider>
+      <I18nProvider initialLocale={props.initialLocale}>
+        <DeleteRequestContent {...props} />
+      </I18nProvider>
+    </AuthProvider>
+  );
+}
+
+function DeleteRequestContent({
   initialLocale,
   initialPhotoHash = '',
   initialPubkey = '',
@@ -47,6 +64,7 @@ export function DeleteRequestManager({
 }: DeleteRequestManagerProps) {
   const t = getDictionary(initialLocale);
   const { user, signer } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [photoHash, setPhotoHash] = useState(initialPhotoHash);
   const [photoUrl, setPhotoUrl] = useState(initialUrl);
@@ -469,6 +487,26 @@ export function DeleteRequestManager({
                         {dmErrorMessage}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {!(user && signer) && (
+                  <div className="pt-2 border-t border-zinc-200/80 space-y-2">
+                    <p className="text-xs text-zinc-600">
+                      {t.deleteRequest.loginToSendDm}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(true)}
+                      className="w-full h-10 px-4 rounded-xl border border-amber-300 bg-amber-50/50 hover:bg-amber-100/60 text-amber-900 font-semibold text-xs inline-flex items-center justify-center gap-2 transition"
+                    >
+                      <LogIn className="h-3.5 w-3.5" />
+                      <span>{t.deleteRequest.logInBtn}</span>
+                    </button>
+                    <AuthModal
+                      open={authModalOpen}
+                      onOpenChange={setAuthModalOpen}
+                    />
                   </div>
                 )}
               </div>

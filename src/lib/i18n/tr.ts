@@ -442,6 +442,9 @@ export const trDictionary: Dictionary = {
     messageCopied: 'Talep metni panoya kopyalandı!',
     messageTemplateLabel: 'Fotoğrafçıya Gönderilecek Hazır Mesaj',
     sendDirectDm: 'Doğrudan Nostr DM Gönder',
+    loginToSendDm:
+      'Bu talebi doğrudan mesaj olarak göndermek için Nostr hesabınızla giriş yapın.',
+    logInBtn: 'Nostr ile Giriş Yap',
     dmSentSuccess: 'Mesajınız Nostr üzerinden başarıyla iletildi!',
     fallbackTitle: 'Fotoğrafçı Yanıt Vermezse Ne Yapabilirsiniz?',
     fallbackDesc:

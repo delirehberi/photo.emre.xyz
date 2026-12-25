@@ -440,6 +440,9 @@ export const enDictionary: Dictionary = {
     messageCopied: 'Request message copied to clipboard!',
     messageTemplateLabel: 'Pre-Composed Removal Message for Uploader',
     sendDirectDm: 'Send Direct Nostr DM',
+    loginToSendDm:
+      'Log in with your Nostr account to send this request as a direct message.',
+    logInBtn: 'Log In with Nostr',
     dmSentSuccess: 'Message successfully sent over Nostr relays!',
     fallbackTitle: 'What if the Uploader Does Not Respond?',
     fallbackDesc:
