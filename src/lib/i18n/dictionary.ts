@@ -411,6 +411,33 @@ export interface Dictionary {
     uploadPartialError: string;
     uploadServerFailed: string;
   };
+  tipShares: {
+    question: string;
+    uploader: string;
+    other: string;
+    batchNotice: string;
+    npubAdvice: string;
+    lightningWarning: string;
+    photographerLabel: string;
+    recipientLabel: string;
+    recipientPlaceholder: string;
+    nameLabel: string;
+    percentLabel: string;
+    addRecipient: string;
+    addMyself: string;
+    removeRecipient: string;
+    total: string;
+    errors: {
+      recipientCount: string;
+      recipient: string;
+      name: string;
+      percent: string;
+      total: string;
+      duplicate: string;
+      noLightning: string;
+      unreachable: string;
+    };
+  };
   lightbox: {
     of: string;
     communityBadge: string;

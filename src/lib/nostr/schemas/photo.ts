@@ -11,6 +11,7 @@ import {
   sanitizeText,
   sanitizeUrl,
 } from '../sanitizer';
+import { createPhotoCreditTags, parsePhotoCredit } from '../tip-shares';
 import type {
   NostrEvent,
   EventTemplate,
@@ -18,6 +19,7 @@ import type {
   PhotoDimensions,
   ImetaItem,
   PictureEventParams,
+  PhotoCredit,
 } from '../types';
 
 /**
@@ -473,6 +475,7 @@ export function parsePhotoEvent(event: NostrEvent): PhotoMetadata {
     alt,
     summary: summary || contentCaption,
     exif,
+    credit: parsePhotoCredit(event.tags),
     kind: NOSTR_KINDS.PHOTO_METADATA,
     eventId: event.id,
     createdAt: event.created_at,
@@ -523,6 +526,8 @@ export function parsePictureEvent(
   }
 
   const eventContent = sanitizeText(event.content, 2000) || undefined;
+  // One batch has one set of shares: every photo gets the event's credit.
+  const credit = parsePhotoCredit(event.tags);
   const photos: PhotoMetadata[] = [];
   let itemIndex = 0;
 
@@ -554,6 +559,7 @@ export function parsePictureEvent(
         eventId: event.id,
         itemIndex,
         fallbackUrls: imeta.fallbackUrls,
+        credit,
         createdAt: event.created_at,
       });
 
@@ -607,6 +613,7 @@ export function createPhotoEventTemplate(params: {
     focalLength?: string;
     dateTimeOriginal?: string;
   };
+  credit?: PhotoCredit;
 }): EventTemplate {
   const url = sanitizeUrl(params.url);
   if (!url) {
@@ -666,6 +673,8 @@ export function createPhotoEventTemplate(params: {
     }
   }
 
+  tags.push(...createPhotoCreditTags(params.credit));
+
   return {
     kind: NOSTR_KINDS.PHOTO_METADATA,
     created_at: Math.floor(Date.now() / 1000),
@@ -714,6 +723,8 @@ export function createPictureEventTemplate(
   for (const item of params.items) {
     tags.push(serializeImetaTag(item));
   }
+
+  tags.push(...createPhotoCreditTags(params.credit));
 
   return {
     kind: NOSTR_KINDS.PICTURE_EVENT,

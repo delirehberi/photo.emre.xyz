@@ -54,6 +54,10 @@ import { calculateBlobSha256 } from '@/lib/blossom/hasher';
 import { extractImageDimensions } from '@/lib/media/dimensions';
 import { extractExifFromBlob } from '@/lib/media/exif';
 import { BlossomServerSelector } from '@/components/blossom/BlossomServerSelector';
+import {
+  TipSharesField,
+  useTipShares,
+} from '@/components/gallery/TipSharesField';
 import { useBlossomServer } from '@/lib/blossom/useBlossomServer';
 import type {
   NostrEvent,
@@ -134,6 +138,7 @@ export function EventAlbumCreator() {
   // Attached Photos
   const [attachedPhotos, setAttachedPhotos] = useState<AttachedPhotoItem[]>([]);
   const [isDraggingPhotos, setIsDraggingPhotos] = useState(false);
+  const tipShares = useTipShares();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Submission & Broadcast state
@@ -452,6 +457,10 @@ export function EventAlbumCreator() {
     setBroadcastPhase(publishedEvent ? 'photos' : 'event');
 
     try {
+      // Unpayable recipients stop here, before the album is published.
+      const credit = attachedPhotos.some((item) => item.status !== 'completed')
+        ? await tipShares.resolveCredit()
+        : undefined;
       let signedEvent = publishedEvent;
       const poolManager = getSharedRelayPool();
 
@@ -611,6 +620,7 @@ export function EventAlbumCreator() {
             albumCoordinate,
             title: title.trim() || undefined,
             relays: DEFAULT_RELAYS,
+            credit,
             items: successfulUploads.map(({ item, descriptor }) => ({
               url: descriptor.url,
               sha256: descriptor.sha256,
@@ -1309,6 +1319,14 @@ export function EventAlbumCreator() {
               </div>
             )}
           </div>
+
+          {attachedPhotos.length > 0 && (
+            <TipSharesField
+              draft={tipShares.draft}
+              onChange={tipShares.setDraft}
+              disabled={broadcasting}
+            />
+          )}
 
           {/* Blossom Server Selection */}
           {attachedPhotos.length > 0 && (
