@@ -20,6 +20,8 @@ export * from './schemas/profile';
 export * from './schemas/album';
 export * from './schemas/photo';
 export * from './publish-photos';
+export * from './deletion';
+export * from './delete-own-photo';
 
 // Partitioning & Unlisted Album Resolution
 export * from './partition';

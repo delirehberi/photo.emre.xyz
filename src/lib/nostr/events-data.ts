@@ -15,6 +15,7 @@ import {
   formatMonthDTag,
 } from './schemas/calendar';
 import { parseProfileEvent } from './schemas/profile';
+import { queryDeletionEvents, withoutDeletedEvents } from './deletion';
 import type { EventAlbum, NostrEvent, OrganizationProfile } from './types';
 
 export interface EventWithOrg {
@@ -321,8 +322,17 @@ async function collectEventAlbums(
   ]);
 
   if (photoSettled.status === 'fulfilled' && photoSettled.value.length > 0) {
+    const deletions = await queryDeletionEvents(
+      photoSettled.value.map((event) => event.id),
+      { pool, relays: DEFAULT_RELAYS, timeoutMs: 2000 },
+    ).catch(() => []);
+    const visiblePhotoEvents = withoutDeletedEvents(
+      photoSettled.value,
+      deletions,
+    );
+
     const countMap = new Map<string, number>();
-    for (const pe of photoSettled.value) {
+    for (const pe of visiblePhotoEvents) {
       let photoWeight = 1;
       if (pe.kind === NOSTR_KINDS.PICTURE_EVENT) {
         const imetaCount = pe.tags.filter(

@@ -5,6 +5,13 @@ import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '@/lib/nostr/config';
 import { parseEventAlbum } from '@/lib/nostr/schemas/album';
 import { extractPhotosFromEvent } from '@/lib/nostr/schemas/photo';
+import {
+  collectValidDeletedEventIds,
+  photosWithoutDeletedEvents,
+  queryDeletionEvents,
+  queryVisibleAlbumPhotoEvents,
+} from '@/lib/nostr/deletion';
+import type { DeleteOwnPhotoResult } from '@/lib/nostr/delete-own-photo';
 import { parseProfileEvent } from '@/lib/nostr/schemas/profile';
 import { partitionPhotos } from '@/lib/nostr/partition';
 import type {
@@ -183,13 +190,14 @@ function DualSectionGalleryContent({
       setCurrentAlbum(parsedAlbum);
 
       // Fetch Kind 1063 & Kind 20 photos referencing this coordinate
-      const photoEvents = await pool.queryEvents(
-        targetRelays,
+      const { photoEvents } = await queryVisibleAlbumPhotoEvents(
+        parsedAlbum.coordinate,
         {
-          kinds: [NOSTR_KINDS.PHOTO_METADATA, NOSTR_KINDS.PICTURE_EVENT],
-          '#a': [parsedAlbum.coordinate],
+          pool,
+          relays: targetRelays,
+          photoTimeoutMs: 4000,
+          deletionTimeoutMs: 3000,
         },
-        { timeoutMs: 4000 },
       );
 
       const parsedPhotos: PhotoMetadata[] = [];
@@ -238,6 +246,44 @@ function DualSectionGalleryContent({
     }
   }, [currentAlbum, initialLoading, targetId, loadLiveAlbum]);
 
+  // Hide SSR photos whose parent event already has a valid author deletion.
+  useEffect(() => {
+    if (!currentAlbum) return;
+    const eventIds = [...official, ...community]
+      .map((photo) => photo.eventId)
+      .filter((id): id is string => Boolean(id));
+    if (eventIds.length === 0) return;
+
+    let cancelled = false;
+    queryDeletionEvents(eventIds, { timeoutMs: 3000 })
+      .then((deletions) => {
+        if (cancelled || deletions.length === 0) return;
+        const targets = [...official, ...community]
+          .filter((photo) => photo.eventId)
+          .map((photo) => ({
+            id: photo.eventId as string,
+            pubkey: photo.pubkey,
+          }));
+        const deletedIds = collectValidDeletedEventIds(targets, deletions);
+        if (deletedIds.size === 0) return;
+        setOfficial((prev) => {
+          const next = photosWithoutDeletedEvents(prev, deletedIds);
+          return next.length === prev.length ? prev : next;
+        });
+        setCommunity((prev) => {
+          const next = photosWithoutDeletedEvents(prev, deletedIds);
+          return next.length === prev.length ? prev : next;
+        });
+      })
+      .catch(() => {
+        // Keep the current gallery if deletion lookup fails
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [community, currentAlbum, official]);
+
   // Combined photo list for full gallery navigation in Lightbox
   const allPhotos = useMemo(() => {
     return [...official, ...community];
@@ -268,6 +314,61 @@ function DualSectionGalleryContent({
   }, []);
 
   // Callback when new photos are uploaded via UploadDrawer
+  const applyPhotoDeletion = useCallback(
+    (photo: PhotoMetadata, result: DeleteOwnPhotoResult) => {
+      const deletedEventId = (
+        result.deletedEventId ||
+        photo.eventId ||
+        photo.id
+      ).toLowerCase();
+      const dropDeletedEvent = (prev: PhotoMetadata[]) =>
+        prev.filter(
+          (item) => (item.eventId || item.id).toLowerCase() !== deletedEventId,
+        );
+
+      const replacementOfficial = result.replacementPhotos.filter(
+        (item) =>
+          currentAlbum &&
+          item.pubkey.toLowerCase() === currentAlbum.pubkey.toLowerCase(),
+      );
+      const replacementCommunity = result.replacementPhotos.filter(
+        (item) =>
+          !currentAlbum ||
+          item.pubkey.toLowerCase() !== currentAlbum.pubkey.toLowerCase(),
+      );
+
+      setOfficial((prev) => [
+        ...replacementOfficial,
+        ...dropDeletedEvent(prev),
+      ]);
+      setCommunity((prev) => [
+        ...replacementCommunity,
+        ...dropDeletedEvent(prev),
+      ]);
+      setActivePhoto((prev) => {
+        if (!prev) return prev;
+        if ((prev.eventId || prev.id).toLowerCase() === deletedEventId) {
+          return result.replacementPhotos[0] || null;
+        }
+        return prev;
+      });
+      if (
+        official.filter(
+          (item) => (item.eventId || item.id).toLowerCase() !== deletedEventId,
+        ).length +
+          community.filter(
+            (item) =>
+              (item.eventId || item.id).toLowerCase() !== deletedEventId,
+          ).length +
+          result.replacementPhotos.length ===
+        0
+      ) {
+        setLightboxOpen(false);
+      }
+    },
+    [community, currentAlbum, official],
+  );
+
   const handleUploadSuccess = useCallback(
     (newPhotos: PhotoMetadata[]) => {
       if (!currentAlbum) return;
@@ -709,6 +810,7 @@ function DualSectionGalleryContent({
         onOpenChange={setLightboxOpen}
         organizerPubkey={currentAlbum.pubkey}
         albumTitle={currentAlbum.title}
+        onPhotoDeleted={applyPhotoDeletion}
       />
 
       {/* Mobile/Desktop Upload Drawer */}
