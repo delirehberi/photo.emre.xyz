@@ -14,6 +14,7 @@ import { PhotoDeleteDialog } from './PhotoDeleteDialog';
 import { LightboxThumbnails } from './LightboxThumbnails';
 import { PhotoByline } from './PhotoByline';
 import { useSwipe } from './useSwipe';
+import { useTipRuns } from '@/components/lightning/useTipRuns';
 import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
   ChevronLeft,
@@ -61,6 +62,7 @@ export function Lightbox({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const tipRuns = useTipRuns();
 
   // Sync index when activePhoto changes
   useEffect(() => {
@@ -301,7 +303,7 @@ export function Lightbox({
             )}
 
             {/* Display Image Container */}
-            <div className="relative max-h-full max-w-full flex items-center justify-center">
+            <div className="relative flex h-full w-full items-center justify-center">
               <img
                 key={currentPhoto.sha256}
                 src={currentPhoto.url}
@@ -310,7 +312,7 @@ export function Lightbox({
                   currentPhoto.summary ||
                   'Enlarged photo view'
                 }
-                className="max-h-[72vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
+                className="max-h-full max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
               />
             </div>
 
@@ -528,7 +530,11 @@ export function Lightbox({
             )}
           </div>
 
-          <PhotoByline photo={currentPhoto} profiles={profiles} />
+          <PhotoByline
+            photo={currentPhoto}
+            profiles={profiles}
+            tip={{ runs: tipRuns, organizerPubkey }}
+          />
 
           <LightboxThumbnails
             photos={photos}

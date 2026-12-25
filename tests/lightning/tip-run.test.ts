@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { TipRun, type TipPayment } from '../../src/lib/lightning/tip-run';
+import {
+  TipRun,
+  currentPaymentIndex,
+  type TipPayment,
+} from '../../src/lib/lightning/tip-run';
 import { ana, emre, fakeIo } from './helpers/tip';
 
 const payments: TipPayment[] = [
@@ -108,5 +112,19 @@ describe('TipRun', () => {
 
     expect(statuses(run)[0]).toBe('ready');
     expect(run.getPayments()[0].invoice?.bolt11).not.toBe(first);
+  });
+});
+
+describe('currentPaymentIndex', () => {
+  const at = (first: TipPayment['status'], second: TipPayment['status']) => [
+    { ...payments[0], status: first },
+    { ...payments[1], status: second },
+  ];
+
+  it('follows a running payment, else the chosen open one', () => {
+    expect(currentPaymentIndex(at('failed', 'paying'), 0)).toBe(1);
+    expect(currentPaymentIndex(at('failed', 'waiting'), 1)).toBe(1);
+    expect(currentPaymentIndex(at('paid', 'waiting'), 0)).toBe(1);
+    expect(currentPaymentIndex(at('paid', 'sent'), null)).toBe(-1);
   });
 });

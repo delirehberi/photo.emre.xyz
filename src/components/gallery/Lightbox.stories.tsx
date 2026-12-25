@@ -91,6 +91,7 @@ const mockProfiles = {
     displayName: 'Emre',
     about: '',
     picture: '',
+    lud16: 'emre@example.com',
     createdAt: 1700000000,
   },
 };
@@ -162,6 +163,29 @@ export const ExifDrawerOpen: Story = {
           organizerPubkey="32e1827635450ebb3c5a7d12c1f8e7b2b514439ac10a67eef3d9fd9c5c68e245"
           albumTitle="Berlin Hackathon 2026"
           defaultExifOpen={true}
+        />
+      </div>
+    );
+  },
+};
+
+/** A split tip, open from the start: check the footer at phone width. */
+export const TipSplit: Story = {
+  render: () => {
+    const [open, setOpen] = useState(true);
+    return (
+      <div className="p-8 text-center">
+        <Button onClick={() => setOpen(true)}>
+          Open Lightbox with a split
+        </Button>
+        <Lightbox
+          profiles={mockProfiles}
+          photos={mockPhotos}
+          activePhoto={mockPhotos[0]}
+          open={open}
+          onOpenChange={setOpen}
+          organizerPubkey="1111111111111111111111111111111111111111111111111111111111111111"
+          albumTitle="Berlin Hackathon 2026"
         />
       </div>
     );

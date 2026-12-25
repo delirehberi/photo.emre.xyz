@@ -50,6 +50,20 @@ export function isUnfinished({ status }: TipPayment): boolean {
   return !DONE.has(status);
 }
 
+/**
+ * The payment to show: one being paid, else the chosen one while it is open,
+ * else the first open one. -1 when nothing is left to pay.
+ */
+export function currentPaymentIndex(
+  payments: readonly TipPayment[],
+  selected: number | null,
+): number {
+  const paying = payments.findIndex(({ status }) => status === 'paying');
+  if (paying >= 0) return paying;
+  if (selected !== null && isUnfinished(payments[selected])) return selected;
+  return payments.findIndex(isUnfinished);
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -74,28 +88,36 @@ export class TipRun {
   getPayments = (): readonly TipPayment[] => this.payments;
 
   /** Gets an invoice. An existing one is reused: it can only be paid once. */
-  prepare(index: number): Promise<void> {
+  async prepare(index: number): Promise<void> {
     const { status, invoice } = this.payments[index];
     if (status !== 'waiting' && status !== 'failed') {
-      return this.preparing.get(index) ?? Promise.resolve();
+      return this.preparing.get(index);
     }
     if (invoice) {
       this.update(index, { status: 'ready', error: undefined });
-      return Promise.resolve();
+      return;
     }
     const request = this.requestInvoice(index);
     this.preparing.set(index, request);
-    return request.finally(() => this.preparing.delete(index));
+    try {
+      await request;
+    } finally {
+      this.preparing.delete(index);
+    }
   }
 
-  /** Pays everyone still unpaid, one after another, with a connected wallet. */
-  async payAll(pay: PayInvoice): Promise<void> {
+  /**
+   * Pays everyone still unpaid, one after another, with a connected wallet,
+   * starting with the payment on screen.
+   */
+  async payAll(pay: PayInvoice, first = 0): Promise<void> {
     if (this.walletBusy) return;
     this.walletBusy = true;
     this.stopRequested = false;
     try {
-      for (let index = 0; index < this.payments.length; index++) {
-        if (this.stopRequested) return;
+      const count = this.payments.length;
+      for (let step = 0; step < count && !this.stopRequested; step++) {
+        const index = (first + step) % count;
         if (isUnfinished(this.payments[index])) await this.payOne(index, pay);
       }
     } finally {

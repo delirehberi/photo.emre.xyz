@@ -17,12 +17,18 @@ const PROFILES: ProfilesByPubkey = {
   },
 };
 
-const render = (credit?: PhotoCredit) =>
+const NO_RUNS = { get: () => undefined, set: () => undefined };
+
+const render = (
+  credit?: PhotoCredit,
+  { profiles = PROFILES, tip = false } = {},
+) =>
   renderToStaticMarkup(
     <I18nProvider initialLocale="en">
       <PhotoByline
-        photo={{ pubkey: UPLOADER, credit } as PhotoMetadata}
-        profiles={PROFILES}
+        photo={{ pubkey: UPLOADER, sha256: 'b', credit } as PhotoMetadata}
+        profiles={profiles}
+        tip={tip ? { runs: NO_RUNS } : undefined}
       />
     </I18nProvider>,
   );
@@ -72,5 +78,40 @@ describe('PhotoByline', () => {
 
     expect(html).toContain('Photo by Ana');
     expect(html).not.toContain('%');
+  });
+
+  it('offers a tip and names the recipients before the screen opens', () => {
+    const html = render(SPLIT, { tip: true });
+
+    expect(html).toContain('<button');
+    expect(html).toContain('Tip for this photo');
+    expect(html).toContain('Ana $&#x27; 80% · Emre 20%');
+    // Emre has no address, so only Ana is said to receive sats
+    expect(html).toContain('Sats go directly to Ana $&#x27;</p>');
+  });
+
+  it('shows the name without a button when nobody has an address', () => {
+    const html = render(undefined, { tip: true });
+
+    expect(html).toContain('Uploaded by Emre');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('Sats go');
+  });
+
+  it('offers no tip when the split cannot be read', () => {
+    const profiles = {
+      [UPLOADER]: { ...PROFILES[UPLOADER], lud16: 'emre@example.com' },
+    };
+    const html = render(
+      {
+        kind: 'shares',
+        shares: [],
+        photographerIsFirst: false,
+        incomplete: true,
+      },
+      { profiles, tip: true },
+    );
+
+    expect(html).not.toContain('<button');
   });
 });
