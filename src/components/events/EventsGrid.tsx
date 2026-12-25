@@ -264,7 +264,9 @@ function EventsGridContent({
               className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-amber-600' : ''}`}
             />
             <span>
-              {isRefreshing ? t.events.refreshingRelays : t.events.refreshRelays}
+              {isRefreshing
+                ? t.events.refreshingRelays
+                : t.events.refreshRelays}
             </span>
           </Button>
           {olderCursor && (

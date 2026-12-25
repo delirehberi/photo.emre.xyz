@@ -67,7 +67,8 @@ export const trDictionary: Dictionary = {
     backToAllEvents: 'Tüm Etkinliklere Dön',
     curated: 'Seçki',
     curatedTitle: 'Phoem Seçkisi',
-    curatedDesc: 'Merkeziyetsiz ağ üzerinde öne çıkarılan etkinlik fotoğraf albümleri.',
+    curatedDesc:
+      'Merkeziyetsiz ağ üzerinde öne çıkarılan etkinlik fotoğraf albümleri.',
     refreshRelays: 'Yenile',
     refreshingRelays: 'Röleler taranıyor...',
     refreshRelaysTitle: 'Rölelerden güncel etkinlikleri çek',
@@ -363,7 +364,8 @@ export const trDictionary: Dictionary = {
     downloadHighRes: 'İndir',
     loadingAlbumLabel: 'Etkinlik albümü rölelerden yükleniyor',
     notFoundTitle: 'Etkinlik Albümü Bulunamadı',
-    notFoundDesc: 'İstenen Nostr etkinlik albümü bağlı rölelerde bulunamadı. Etkinlik silinmiş olabilir veya farklı rölelere yayınlanmış olabilir.',
+    notFoundDesc:
+      'İstenen Nostr etkinlik albümü bağlı rölelerde bulunamadı. Etkinlik silinmiş olabilir veya farklı rölelere yayınlanmış olabilir.',
     retryRelays: 'Yeniden Dene',
     browseAllEvents: 'Tüm Etkinlikleri Gör',
     photoCount: '{count} Fotoğraf',

@@ -67,7 +67,8 @@ export const enDictionary: Dictionary = {
     backToAllEvents: 'Back to All Events',
     curated: 'Curated',
     curatedTitle: 'Phoem Curated Events',
-    curatedDesc: 'Highlighted photo albums curated on the decentralized network.',
+    curatedDesc:
+      'Highlighted photo albums curated on the decentralized network.',
     refreshRelays: 'Refresh Relays',
     refreshingRelays: 'Checking relays...',
     refreshRelaysTitle: 'Refresh events from relays',
@@ -360,7 +361,8 @@ export const enDictionary: Dictionary = {
     downloadHighRes: 'Download',
     loadingAlbumLabel: 'Loading event album from relays',
     notFoundTitle: 'Album Not Found',
-    notFoundDesc: 'The requested Nostr event album could not be resolved from the connected relays. It may not exist or the author may have published it to different relays.',
+    notFoundDesc:
+      'The requested Nostr event album could not be resolved from the connected relays. It may not exist or the author may have published it to different relays.',
     retryRelays: 'Retry Relays',
     browseAllEvents: 'Browse All Events',
     photoCount: '{count} Photos',

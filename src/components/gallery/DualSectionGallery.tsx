@@ -588,9 +588,9 @@ function DualSectionGalleryContent({
                 <Layers className="w-3.5 h-3.5" />
                 {t.album.photoCount.replace(
                   '{count}',
-                  new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(
-                    official.length + community.length,
-                  ),
+                  new Intl.NumberFormat(
+                    locale === 'en' ? 'en-US' : 'tr-TR',
+                  ).format(official.length + community.length),
                 )}
               </span>
             </div>
@@ -615,9 +615,7 @@ function DualSectionGalleryContent({
               ) : (
                 <>
                   <Share2 className="w-4 h-4 text-amber-500" />
-                  <span>
-                    {t.album.shareNaddr}
-                  </span>
+                  <span>{t.album.shareNaddr}</span>
                 </>
               )}
             </Button>
