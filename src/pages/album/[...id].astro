@@ -6,6 +6,10 @@ import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '@/lib/nostr/config';
 import { parseEventAlbum } from '@/lib/nostr/schemas/album';
 import { extractPhotosFromEvent } from '@/lib/nostr/schemas/photo';
+import {
+  queryDeletionEvents,
+  withoutDeletedEvents,
+} from '@/lib/nostr/deletion';
 import { parseProfileEvent } from '@/lib/nostr/schemas/profile';
 import { partitionPhotos } from '@/lib/nostr/partition';
 import { resolveAlbumTarget, encodeAlbumNaddr } from '@/lib/nostr/identifiers';
@@ -55,8 +59,14 @@ if (id) {
         { timeoutMs: 2000 },
       );
 
+      const deletions = await queryDeletionEvents(
+        photoEvents.map((event) => event.id),
+        { pool, relays: targetRelays, timeoutMs: 1500 },
+      );
+      const visiblePhotoEvents = withoutDeletedEvents(photoEvents, deletions);
+
       const parsedPhotos: PhotoMetadata[] = [];
-      for (const pe of photoEvents) {
+      for (const pe of visiblePhotoEvents) {
         try {
           const extracted = extractPhotosFromEvent(pe, album.coordinate);
           parsedPhotos.push(...extracted);

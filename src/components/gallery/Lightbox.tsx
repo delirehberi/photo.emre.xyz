@@ -4,6 +4,13 @@ import type { PhotoMetadata } from '@/lib/nostr/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useI18n, getLocalizedPath } from '@/lib/i18n/context';
+import { useAuth } from '@/lib/nostr/auth/context';
+import {
+  canUploaderDeletePhoto,
+  deleteOwnPhoto,
+  type DeleteOwnPhotoResult,
+} from '@/lib/nostr/delete-own-photo';
+import { PhotoDeleteDialog } from './PhotoDeleteDialog';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,6 +21,7 @@ import {
   Copy,
   Check,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getThumbnailUrl } from '@/lib/media';
@@ -27,6 +35,7 @@ export interface LightboxProps {
   organizerPubkey?: string;
   albumTitle?: string;
   defaultExifOpen?: boolean;
+  onPhotoDeleted?: (photo: PhotoMetadata, result: DeleteOwnPhotoResult) => void;
 }
 
 export function Lightbox({
@@ -37,12 +46,17 @@ export function Lightbox({
   organizerPubkey,
   albumTitle,
   defaultExifOpen = false,
+  onPhotoDeleted,
 }: LightboxProps) {
   const { t, locale } = useI18n();
+  const { user, signer } = useAuth();
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isExifOpen, setIsExifOpen] = useState(defaultExifOpen);
   const [copiedHash, setCopiedHash] = useState(false);
   const [touchStart, setTouchStart] = useState<number | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Sync index when activePhoto changes
   useEffect(() => {
@@ -116,6 +130,7 @@ export function Lightbox({
     if (!open) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (deleteOpen) return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handlePrevious();
@@ -130,7 +145,7 @@ export function Lightbox({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, handlePrevious, handleNext]);
+  }, [open, handlePrevious, handleNext, deleteOpen]);
 
   // Touch swipe support for mobile
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -169,6 +184,32 @@ export function Lightbox({
   const downloadUrl =
     currentPhoto.url ||
     `${DEFAULT_BLOSSOM_SERVER.replace(/\/+$/, '')}/${currentPhoto.sha256}`;
+
+  const canDelete = canUploaderDeletePhoto(
+    user?.pubkey,
+    signer?.type,
+    currentPhoto.pubkey,
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!canDelete || !signer || !currentPhoto) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const result = await deleteOwnPhoto({
+        photo: currentPhoto,
+        signer,
+        origin:
+          typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      setDeleteOpen(false);
+      onPhotoDeleted?.(currentPhoto, result);
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -226,6 +267,24 @@ export function Lightbox({
                 <Download className="h-3.5 w-3.5 text-amber-400" />
                 <span className="hidden sm:inline">{t.lightbox.download}</span>
               </a>
+
+              {canDelete && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteOpen(true);
+                  }}
+                  className="h-8 text-xs gap-1.5 border-rose-900/70 bg-rose-950/40 text-rose-200 hover:bg-rose-900/50 hover:text-white"
+                  title={locale === 'en' ? 'Delete photo' : 'Fotoğrafı sil'}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {locale === 'en' ? 'Delete' : 'Sil'}
+                  </span>
+                </Button>
+              )}
 
               <DialogPrimitive.Close asChild>
                 <Button
@@ -513,6 +572,16 @@ export function Lightbox({
           )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
+      <PhotoDeleteDialog
+        open={deleteOpen}
+        onOpenChange={(nextOpen) => {
+          if (!deleting) setDeleteOpen(nextOpen);
+        }}
+        locale={locale}
+        confirming={deleting}
+        error={deleteError}
+        onConfirm={handleConfirmDelete}
+      />
     </DialogPrimitive.Root>
   );
 }

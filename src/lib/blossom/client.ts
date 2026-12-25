@@ -400,3 +400,66 @@ export class BlossomClient {
     }
   }
 }
+
+/**
+ * Returns the Blossom server origin for a media URL, or null when the URL is unusable.
+ */
+export function blossomServerOriginFromUrl(mediaUrl: string): string | null {
+  try {
+    const parsed = new URL(mediaUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return null;
+  }
+}
+
+export interface DeleteBlobFromServersResult {
+  deletedFrom: string[];
+  skipped: string[];
+  failed: string[];
+}
+
+/**
+ * Deletes a blob from every listed Blossom server that currently holds it.
+ * Servers that do not have the blob are skipped. Failures are collected so
+ * callers can still finish the Nostr deletion when one host is unreachable.
+ */
+export async function deleteBlobFromHoldingServers(
+  sha256: string,
+  serverUrls: readonly string[],
+  options: { signer?: SignerFunction; privateKey?: Uint8Array },
+): Promise<DeleteBlobFromServersResult> {
+  const deletedFrom: string[] = [];
+  const skipped: string[] = [];
+  const failed: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawUrl of serverUrls) {
+    const origin =
+      blossomServerOriginFromUrl(rawUrl) || rawUrl.replace(/\/+$/, '');
+    if (!origin || seen.has(origin)) continue;
+    seen.add(origin);
+
+    const client = new BlossomClient(origin);
+    try {
+      const present = await client.hasBlob(sha256);
+      if (!present) {
+        skipped.push(origin);
+        continue;
+      }
+      const deleted = await client.deleteBlob(sha256, options);
+      if (deleted) {
+        deletedFrom.push(origin);
+      } else {
+        failed.push(origin);
+      }
+    } catch {
+      failed.push(origin);
+    }
+  }
+
+  return { deletedFrom, skipped, failed };
+}
