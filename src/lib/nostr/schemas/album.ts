@@ -111,8 +111,12 @@ export function parseEventAlbum(event: NostrEvent): EventAlbum {
       case 'thumb':
         if (!coverImage) coverImage = sanitizeUrl(tagValue) || undefined;
         break;
+      // Kind 31923 carries Unix seconds; Kind 31922 carries YYYY-MM-DD dates.
+      // parseInt alone reads "2026-03-01" as 2026, so only all-digit tags are seconds.
       case 'start': {
-        const parsed = Number.parseInt(tagValue, 10);
+        const parsed = /^\d+$/.test(tagValue)
+          ? Number.parseInt(tagValue, 10)
+          : Number.NaN;
         if (!Number.isNaN(parsed) && parsed > 0) {
           startDate = parsed;
         } else {
@@ -124,7 +128,9 @@ export function parseEventAlbum(event: NostrEvent): EventAlbum {
         break;
       }
       case 'end': {
-        const parsed = Number.parseInt(tagValue, 10);
+        const parsed = /^\d+$/.test(tagValue)
+          ? Number.parseInt(tagValue, 10)
+          : Number.NaN;
         if (!Number.isNaN(parsed) && parsed > 0) {
           endDate = parsed;
         } else {
