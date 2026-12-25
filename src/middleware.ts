@@ -8,6 +8,7 @@
  */
 
 import { defineMiddleware } from 'astro:middleware';
+import type { Runtime } from '@astrojs/cloudflare';
 import {
   getSharedEdgeCache,
   DEFAULT_CACHE_CONFIG,
@@ -110,12 +111,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
       headers: responseHeaders,
     });
 
-    // Populate edge cache asynchronously in the background
-    try {
-      await edgeCache.put(request, cacheableResponse.clone());
-    } catch (cacheErr) {
-      console.warn('Middleware edge cache save error:', cacheErr);
-    }
+    // Populate the edge cache after the response is sent, so the visitor does not wait for the write
+    const runtime = (context.locals as Partial<Runtime>).runtime;
+    edgeCache.putInBackground(
+      request,
+      cacheableResponse.clone(),
+      {},
+      runtime?.ctx,
+    );
 
     return cacheableResponse;
   }
