@@ -6,6 +6,37 @@
 /**
  * Standard Security Headers for photo.emre.xyz
  */
+export const CSP_DIRECTIVES = [
+  "default-src 'self' https:",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https: wss:",
+  "font-src 'self' data: https:",
+  "frame-ancestors 'none'",
+] as const;
+
+/**
+ * Radix dialogs inject a dynamic `<style>` tag for scroll locking. Astro adds
+ * hashes to `style-src`, which makes browsers ignore `'unsafe-inline'` for
+ * style elements. `style-src-elem` restores inline style elements without
+ * weakening `script-src`. Astro's config schema rejects this directive name,
+ * and `insertDirective` repeats unknown names after every existing directive,
+ * so it is appended to the last allowed config directive instead.
+ */
+export const STYLE_SRC_ELEM_DIRECTIVE =
+  "style-src-elem 'self' 'unsafe-inline' https:";
+
+/**
+ * Directives passed to Astro's experimental CSP config. The schema only
+ * accepts a fixed set of names, so `style-src-elem` rides on `frame-ancestors`.
+ */
+export const ASTRO_CSP_DIRECTIVES = [
+  CSP_DIRECTIVES[0],
+  CSP_DIRECTIVES[1],
+  CSP_DIRECTIVES[2],
+  CSP_DIRECTIVES[3],
+  `${CSP_DIRECTIVES[4]}; ${STYLE_SRC_ELEM_DIRECTIVE}`,
+] as const;
+
 export const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -14,15 +45,27 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+  // Astro supplies the HTML response policy, including its generated script hashes.
   'Content-Security-Policy':
-    "default-src 'self' https:; " +
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; " +
-    "style-src 'self' 'unsafe-inline' https:; " +
-    "img-src 'self' data: blob: https:; " +
-    "connect-src 'self' https: wss:; " +
-    "font-src 'self' data: https:; " +
-    "frame-ancestors 'none';",
+    [
+      ...CSP_DIRECTIVES,
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline' https:",
+      STYLE_SRC_ELEM_DIRECTIVE,
+    ].join('; ') + ';',
 };
+
+/**
+ * Serializes JSON-LD for an inline `application/ld+json` data block.
+ * Data blocks are never executed, so CSP script-src does not gate them and no
+ * hash is needed. Escaping `<` keeps untrusted metadata (e.g. Nostr event
+ * titles) from closing the element and injecting markup.
+ */
+export function serializeJsonLd(
+  value: Record<string, unknown> | Array<Record<string, unknown>>,
+): string {
+  return JSON.stringify(value).replaceAll('<', '\\u003c');
+}
 
 export function normalizePath(pathname: string): string {
   if (pathname === '/en' || pathname === '/en/') {

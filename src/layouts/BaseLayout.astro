@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import { serializeJsonLd } from '@/lib/security/headers';
 import {
   getLocaleFromUrl,
   getDictionary,
@@ -87,6 +88,9 @@ const websiteSchema = {
   description: defaultDescription,
   inLanguage: ['tr', 'en'],
 };
+const structuredData = serializeJsonLd(
+  jsonLd ? [websiteSchema, jsonLd].flat() : websiteSchema,
+);
 ---
 
 <!doctype html>
@@ -128,13 +132,7 @@ const websiteSchema = {
     <meta property="twitter:image" content={absoluteImageUrl} />
 
     <!-- Structured Data (Schema.org JSON-LD) -->
-    <script
-      type="application/ld+json"
-      is:inline
-      set:html={JSON.stringify(
-        jsonLd ? [websiteSchema, jsonLd] : websiteSchema,
-      )}
-    />
+    <script type="application/ld+json" is:inline set:html={structuredData} />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
