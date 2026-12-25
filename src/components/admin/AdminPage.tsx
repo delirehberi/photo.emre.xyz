@@ -10,7 +10,8 @@
  * - Settings (relays, Blossom endpoint, cache invalidation)
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { z } from 'zod';
 import { AuthProvider, useAuth } from '@/lib/nostr/auth/context';
 import { I18nProvider, useI18n } from '@/lib/i18n/context';
 import type { Locale } from '@/lib/i18n/dictionary';
@@ -49,6 +50,239 @@ import {
 } from '@/lib/nostr/config';
 import { pubkeyToNpub } from '@/lib/nostr/keys';
 
+const STATS_PATH = '/stats';
+const MEDIA_ENDPOINT = 'https://media.emre.xyz';
+const RELAY_PROBE_TIMEOUT_MS = 5000;
+const MEDIA_PROBE_TIMEOUT_MS = 5000;
+const LOADING_PLACEHOLDER = '…';
+const UNAVAILABLE_PLACEHOLDER = '—';
+const RELAY_ENDPOINTS: readonly string[] = [
+  CACHE_RELAY_URL,
+  PRIMARY_RELAY,
+  ...GLOBAL_RELAYS,
+];
+
+const platformStatsSchema = z.object({
+  status: z.literal('ok'),
+  stats: z.object({
+    totalOrganizers: z.number().int().nonnegative(),
+    totalAlbums: z.number().int().nonnegative(),
+    totalPhotos: z.number().int().nonnegative(),
+  }),
+});
+
+type PlatformStats = z.infer<typeof platformStatsSchema>['stats'];
+
+interface EndpointProbe {
+  online: boolean;
+  latencyMs: number | null;
+}
+
+type AsyncState<T> =
+  { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error' };
+
+/**
+ * Loads organization, album and photo counts from the public /stats endpoint.
+ * Rejects on network, HTTP or payload-shape failures; aborts via `signal`.
+ */
+export async function fetchPlatformStats(
+  signal: AbortSignal,
+): Promise<PlatformStats> {
+  const response = await fetch(STATS_PATH, {
+    signal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`GET ${STATS_PATH} responded with ${response.status}`);
+  }
+  const payload: unknown = await response.json();
+  const parsed = platformStatsSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new Error(`GET ${STATS_PATH} returned an unexpected payload`);
+  }
+  return parsed.data.stats;
+}
+
+/**
+ * Measures whether a relay accepts a WebSocket connection and how long the
+ * handshake takes. Never rejects: failures and timeouts resolve as offline.
+ */
+export function probeRelay(
+  url: string,
+  timeoutMs: number,
+): Promise<EndpointProbe> {
+  return new Promise((resolve) => {
+    const startedAt = performance.now();
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(url);
+    } catch {
+      // An invalid or blocked URL is reported as an offline relay.
+      resolve({ online: false, latencyMs: null });
+      return;
+    }
+
+    const settle = (result: EndpointProbe) => {
+      clearTimeout(timer);
+      socket.onopen = null;
+      socket.onerror = null;
+      socket.onclose = null;
+      if (
+        socket.readyState === WebSocket.CONNECTING ||
+        socket.readyState === WebSocket.OPEN
+      ) {
+        socket.close();
+      }
+      resolve(result);
+    };
+
+    const timer = setTimeout(
+      () => settle({ online: false, latencyMs: null }),
+      timeoutMs,
+    );
+    socket.onopen = () =>
+      settle({
+        online: true,
+        latencyMs: Math.round(performance.now() - startedAt),
+      });
+    socket.onerror = () => settle({ online: false, latencyMs: null });
+    socket.onclose = () => settle({ online: false, latencyMs: null });
+  });
+}
+
+/**
+ * Checks that the Blossom media host answers. A `no-cors` request cannot read
+ * the response, so reachability is inferred from the request not failing.
+ * Never rejects: network failures and aborts resolve as unreachable.
+ */
+export async function probeMediaEndpoint(
+  signal: AbortSignal,
+): Promise<EndpointProbe> {
+  const startedAt = performance.now();
+  try {
+    await fetch(MEDIA_ENDPOINT, {
+      method: 'HEAD',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(MEDIA_PROBE_TIMEOUT_MS),
+      ]),
+    });
+    return {
+      online: true,
+      latencyMs: Math.round(performance.now() - startedAt),
+    };
+  } catch {
+    return { online: false, latencyMs: null };
+  }
+}
+
+interface PlatformHealth {
+  stats: AsyncState<PlatformStats>;
+  relayProbes: Partial<Record<string, EndpointProbe>> | null;
+  mediaProbe: EndpointProbe | null;
+}
+
+/**
+ * Runs the dashboard's live checks while `enabled`. Each `refreshKey` change
+ * re-runs them; leaving the dashboard aborts pending requests.
+ */
+function usePlatformHealth(
+  enabled: boolean,
+  refreshKey: number,
+): PlatformHealth {
+  const [stats, setStats] = useState<AsyncState<PlatformStats>>({
+    status: 'loading',
+  });
+  const [relayProbes, setRelayProbes] = useState<Partial<
+    Record<string, EndpointProbe>
+  > | null>(null);
+  const [mediaProbe, setMediaProbe] = useState<EndpointProbe | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    setStats({ status: 'loading' });
+    setRelayProbes(null);
+    setMediaProbe(null);
+
+    fetchPlatformStats(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setStats({ status: 'ready', data });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        console.warn('Admin platform stats could not be loaded:', error);
+        setStats({ status: 'error' });
+      });
+
+    Promise.all(
+      RELAY_ENDPOINTS.map(async (url) => {
+        const probe = await probeRelay(url, RELAY_PROBE_TIMEOUT_MS);
+        return [url, probe] as const;
+      }),
+    ).then((entries) => {
+      if (!controller.signal.aborted) {
+        setRelayProbes(Object.fromEntries(entries));
+      }
+    });
+
+    probeMediaEndpoint(controller.signal).then((probe) => {
+      if (!controller.signal.aborted) setMediaProbe(probe);
+    });
+
+    return () => controller.abort();
+  }, [enabled, refreshKey]);
+
+  return { stats, relayProbes, mediaProbe };
+}
+
+function formatStat(
+  state: AsyncState<PlatformStats>,
+  pick: (stats: PlatformStats) => number,
+): string {
+  if (state.status === 'loading') return LOADING_PLACEHOLDER;
+  if (state.status === 'error') return UNAVAILABLE_PLACEHOLDER;
+  return String(pick(state.data));
+}
+
+function RelayStatusBadge({
+  probe,
+  onlineClassName,
+}: {
+  probe: EndpointProbe | undefined;
+  onlineClassName: string;
+}) {
+  if (probe === undefined) {
+    return (
+      <Badge
+        variant="secondary"
+        className="text-[10px] px-1.5 py-0.5 text-zinc-500"
+      >
+        Ölçülüyor…
+      </Badge>
+    );
+  }
+  if (!probe.online) {
+    return (
+      <Badge
+        variant="secondary"
+        className="text-[10px] px-1.5 py-0.5 border-rose-200 bg-rose-50 text-rose-700"
+      >
+        Çevrim Dışı
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="official" className={onlineClassName}>
+      {probe.latencyMs !== null
+        ? `Çevrim İçi • ${probe.latencyMs}ms`
+        : 'Çevrim İçi'}
+    </Badge>
+  );
+}
+
 type AdminTab =
   'dashboard' | 'add-org' | 'create-event' | 'profile' | 'settings';
 
@@ -63,6 +297,16 @@ function AdminDashboardContent() {
     tone: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const { stats, relayProbes, mediaProbe } = usePlatformHealth(
+    activeTab === 'dashboard',
+    refreshKey,
+  );
+  const onlineRelayCount =
+    relayProbes === null
+      ? null
+      : RELAY_ENDPOINTS.filter((url) => relayProbes[url]?.online === true)
+          .length;
 
   const adminNpub =
     user?.npub ||
@@ -240,24 +484,50 @@ function AdminDashboardContent() {
         {/* TAB 1: DASHBOARD */}
         {activeTab === 'dashboard' && (
           <div className="space-y-8">
-            <div>
-              <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
-                Sistem ve Platform Göstergesi
-              </h1>
-              <p className="text-xs text-zinc-500 mt-1">
-                photo.emre.xyz ağ düğümleri, röle senkronizasyonu ve etkinlik
-                metrikleri.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
+                  Sistem ve Platform Göstergesi
+                </h1>
+                <p className="text-xs text-zinc-500 mt-1">
+                  photo.emre.xyz ağ düğümleri, röle senkronizasyonu ve etkinlik
+                  metrikleri.
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setRefreshKey((key) => key + 1)}
+                className="gap-1.5 text-xs border-zinc-200 shrink-0"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Yenile
+              </Button>
             </div>
 
+            {stats.status === 'error' && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700"
+              >
+                Platform istatistikleri yüklenemedi. Yenile ile tekrar
+                deneyebilirsiniz.
+              </div>
+            )}
+
             {/* Metric Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div
+              aria-busy={stats.status === 'loading'}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+            >
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50/50 p-5 space-y-2">
                 <div className="flex items-center justify-between text-zinc-500">
                   <span className="text-xs font-medium">Organizasyonlar</span>
                   <Building2 className="h-4 w-4 text-amber-600" />
                 </div>
-                <div className="text-2xl font-extrabold text-zinc-900">3</div>
+                <div className="text-2xl font-extrabold text-zinc-900">
+                  {formatStat(stats, (value) => value.totalOrganizers)}
+                </div>
                 <p className="text-[11px] text-zinc-500">
                   Kayıtlı Nostr profili
                 </p>
@@ -270,7 +540,9 @@ function AdminDashboardContent() {
                   </span>
                   <Calendar className="h-4 w-4 text-blue-600" />
                 </div>
-                <div className="text-2xl font-extrabold text-zinc-900">12</div>
+                <div className="text-2xl font-extrabold text-zinc-900">
+                  {formatStat(stats, (value) => value.totalAlbums)}
+                </div>
                 <p className="text-[11px] text-zinc-500">
                   Kind 31922 etkinliği
                 </p>
@@ -283,19 +555,10 @@ function AdminDashboardContent() {
                   </span>
                   <ImageIcon className="h-4 w-4 text-purple-600" />
                 </div>
-                <div className="text-2xl font-extrabold text-zinc-900">256</div>
-                <p className="text-[11px] text-zinc-500">NIP-94 içerik kaydı</p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-200 bg-zinc-50/50 p-5 space-y-2">
-                <div className="flex items-center justify-between text-zinc-500">
-                  <span className="text-xs font-medium">Blossom Depolama</span>
-                  <Server className="h-4 w-4 text-emerald-600" />
-                </div>
                 <div className="text-2xl font-extrabold text-zinc-900">
-                  1.2 GB
+                  {formatStat(stats, (value) => value.totalPhotos)}
                 </div>
-                <p className="text-[11px] text-zinc-500">SHA-256 medya blobu</p>
+                <p className="text-[11px] text-zinc-500">NIP-94 içerik kaydı</p>
               </div>
             </div>
 
@@ -309,7 +572,9 @@ function AdminDashboardContent() {
                     Röle Ağı Durumu
                   </h3>
                   <Badge variant="official" className="text-[10px]">
-                    4 Aktif Röle
+                    {onlineRelayCount === null
+                      ? 'Ölçülüyor…'
+                      : `${onlineRelayCount}/${RELAY_ENDPOINTS.length} Çevrim İçi`}
                   </Badge>
                 </div>
 
@@ -326,12 +591,10 @@ function AdminDashboardContent() {
                           : 'Okuma Önbellek Rölesi (Toplu Üst Röleler)'}
                       </span>
                     </div>
-                    <Badge
-                      variant="official"
-                      className="text-[10px] px-1.5 py-0.5 bg-indigo-600 text-white"
-                    >
-                      {locale === 'en' ? 'Active Cache' : 'Önbellek Aktif'}
-                    </Badge>
+                    <RelayStatusBadge
+                      probe={relayProbes?.[CACHE_RELAY_URL]}
+                      onlineClassName="text-[10px] px-1.5 py-0.5 bg-indigo-600 text-white"
+                    />
                   </div>
 
                   {/* Primary Relay */}
@@ -344,12 +607,10 @@ function AdminDashboardContent() {
                         Ana Çapa Rölesi (Yazma Korumalı)
                       </span>
                     </div>
-                    <Badge
-                      variant="official"
-                      className="text-[10px] px-1.5 py-0.5"
-                    >
-                      Çevrim İçi &bull; 18ms
-                    </Badge>
+                    <RelayStatusBadge
+                      probe={relayProbes?.[PRIMARY_RELAY]}
+                      onlineClassName="text-[10px] px-1.5 py-0.5"
+                    />
                   </div>
 
                   {/* Federated Relays */}
@@ -366,12 +627,10 @@ function AdminDashboardContent() {
                           Genel Açık Röle
                         </span>
                       </div>
-                      <Badge
-                        variant="secondary"
-                        className="text-[10px] px-1.5 py-0.5 text-zinc-600"
-                      >
-                        Aktif
-                      </Badge>
+                      <RelayStatusBadge
+                        probe={relayProbes?.[relay]}
+                        onlineClassName="text-[10px] px-1.5 py-0.5"
+                      />
                     </div>
                   ))}
                 </div>
@@ -399,8 +658,25 @@ function AdminDashboardContent() {
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-zinc-500">Sağlık:</span>
-                      <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                        <Check className="h-3 w-3" /> Aktif
+                      <span
+                        className={`font-semibold flex items-center gap-1 ${
+                          mediaProbe === null
+                            ? 'text-zinc-500'
+                            : mediaProbe.online
+                              ? 'text-emerald-600'
+                              : 'text-rose-600'
+                        }`}
+                      >
+                        {mediaProbe?.online === true && (
+                          <Check className="h-3 w-3" />
+                        )}
+                        {mediaProbe === null
+                          ? 'Ölçülüyor…'
+                          : mediaProbe.online
+                            ? mediaProbe.latencyMs !== null
+                              ? `Erişilebilir • ${mediaProbe.latencyMs}ms`
+                              : 'Erişilebilir'
+                            : 'Erişilemiyor'}
                       </span>
                     </div>
                   </div>
