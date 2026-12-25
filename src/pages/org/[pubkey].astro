@@ -2,16 +2,16 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import Header from '@/components/Header.astro';
 import { fetchOrgWithEvents } from '@/lib/nostr/events-data';
-import { pubkeyToNpub } from '@/lib/nostr/keys';
+import { pubkeyToNpub, validateHexKey } from '@/lib/nostr/keys';
 import { OrgProfileView } from '@/components/org/OrgProfileView';
-import { getLocaleFromUrl } from '@/lib/i18n/context';
+import { getLocaleFromUrl, getLocalizedPath } from '@/lib/i18n/context';
 
 export const prerender = false;
 
 const locale = getLocaleFromUrl(Astro.url);
 const { pubkey } = Astro.params;
 
-if (!pubkey) {
+if (!pubkey || !validateHexKey(pubkey)) {
   return Astro.redirect(getLocalizedPath('/events', locale));
 }
 
