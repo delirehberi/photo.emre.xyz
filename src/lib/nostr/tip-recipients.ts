@@ -34,6 +34,18 @@ export interface PhotoByline {
   isPhotographer: boolean;
 }
 
+/**
+ * A profile's Lightning address (LUD-16), else its bech32 LNURL (LUD-06).
+ * Profiles are untrusted, so anything else counts as no address.
+ */
+export function profileLightningAddress(
+  profile: Pick<OrganizationProfile, 'lud16' | 'lud06'> | undefined,
+): string | null {
+  const lud06 = profile?.lud06?.trim();
+  const lnurl = lud06?.toLowerCase().startsWith('lnurl1') ? lud06 : null;
+  return normalizeLightningAddress(profile?.lud16) ?? lnurl;
+}
+
 function shortNpub(pubkey: string): string {
   const npub = pubkeyToNpub(pubkey);
   return `${npub.slice(0, NPUB_HEAD_LENGTH)}…${npub.slice(-NPUB_TAIL_LENGTH)}`;
@@ -49,7 +61,7 @@ function nostrRecipient(
     name: profile?.displayName || shortNpub(pubkey),
     share,
     pubkey: pubkey.toLowerCase(),
-    lightningAddress: normalizeLightningAddress(profile?.lud16),
+    lightningAddress: profileLightningAddress(profile),
   };
 }
 

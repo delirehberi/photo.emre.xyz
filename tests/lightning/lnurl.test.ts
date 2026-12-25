@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   getLnurlPayUrl,
   createZapRequestTemplate,
+  decodeLnurl,
   generateInvoiceQrDataUrl,
 } from '../../src/lib/lightning/lnurl';
 import { DEFAULT_PLATFORM_LUD16 } from '../../src/lib/lightning/config';
@@ -70,7 +71,8 @@ describe('LNURL-pay & Zap Request Generator', () => {
     );
 
     const lnurlTag = template.tags.find((t) => t[0] === 'lnurl');
-    expect(lnurlTag?.[1]).toBe(
+    expect(lnurlTag?.[1]).toMatch(/^lnurl1/);
+    expect(decodeLnurl(lnurlTag?.[1] ?? '')).toBe(
       'https://emre.xyz/.well-known/lnurlp/delirehberi',
     );
   });

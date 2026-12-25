@@ -6,7 +6,12 @@ export const provider = generateNostrKeypair();
 export const payer = generateNostrKeypair();
 export const recipient = generateNostrKeypair();
 
-export const BOLT11 = 'lnbc100n1p3expectedinvoice';
+/** A test invoice for an exact amount: 1 sat is 10 nano-bitcoin. */
+export function invoiceFor(sats: number, id = 'q'): string {
+  return `lnbc${sats * 10}n1${id.repeat(60)}`;
+}
+
+export const BOLT11 = invoiceFor(10);
 export const BOLT11_SATS = 10;
 export const PHOTO_EVENT_ID = 'a'.repeat(64);
 

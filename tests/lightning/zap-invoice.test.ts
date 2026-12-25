@@ -3,7 +3,7 @@ import { finalizeEvent } from 'nostr-tools/pure';
 import { createZapInvoice } from '../../src/lib/lightning/lnurl';
 import type { EventTemplate } from '../../src/lib/nostr/types';
 import {
-  BOLT11,
+  invoiceFor,
   PHOTO_EVENT_ID,
   payer,
   provider,
@@ -34,7 +34,7 @@ function stubProvider(metadata: Record<string, unknown>) {
             maxSendable: 1_000_000_000,
             ...metadata,
           }
-        : { pr: BOLT11 },
+        : { pr: invoiceFor(params.amountSats) },
     ),
   );
   vi.stubGlobal('fetch', fetchMock);
@@ -84,7 +84,10 @@ describe('createZapInvoice', () => {
 
     const result = await createZapInvoice(params);
 
-    expect(result).toMatchObject({ bolt11: BOLT11, zap: null });
+    expect(result).toMatchObject({
+      bolt11: invoiceFor(params.amountSats),
+      zap: null,
+    });
     expect(fetchMock.mock.calls[1][0]).not.toContain('nostr=');
   });
 });

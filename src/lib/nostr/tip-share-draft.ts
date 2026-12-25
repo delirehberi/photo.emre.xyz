@@ -10,6 +10,7 @@ import { DEFAULT_RELAYS, NOSTR_KINDS } from './config';
 import { npubToHex } from './keys';
 import { getSharedRelayPool } from './pool';
 import { parseProfileEvent } from './schemas/profile';
+import { profileLightningAddress } from './tip-recipients';
 import {
   MAX_TIP_SHARES,
   PROFILE_RELAY_HINT,
@@ -69,9 +70,7 @@ async function findProfileLightningAddress(
     { timeoutMs: PROFILE_TIMEOUT_MS },
   );
   if (!event) return null;
-  const { lud16, lud06 } = parseProfileEvent(event);
-  const lnurl = lud06?.toLowerCase().startsWith('lnurl1') ? lud06 : null;
-  return normalizeLightningAddress(lud16) ?? lnurl;
+  return profileLightningAddress(parseProfileEvent(event));
 }
 
 const DEFAULT_CHECKS: PayabilityChecks = {

@@ -11,7 +11,17 @@ import { bech32 } from '@scure/base';
 import { isHex32 } from 'nostr-tools/utils';
 import type { NostrEvent } from '../nostr/types';
 import type { NostrSigner } from '../nostr/signer/types';
-import { createZapRequestTemplate, type ZapPhotoTarget } from './zap-request';
+import { LIGHTNING_TIMEOUTS } from './config';
+import {
+  assertSendableAmount,
+  requestInvoice,
+  type RequestedInvoice,
+} from './invoice';
+import {
+  LNURL_MAX_LENGTH,
+  createZapRequestTemplate,
+  type ZapPhotoTarget,
+} from './zap-request';
 import type { LNURLPayMetadata, MonetizedAction } from './types';
 
 export {
@@ -28,7 +38,7 @@ export function decodeLnurl(lnurl: string): string {
   if (clean.toLowerCase().startsWith('lnurl1')) {
     const { words } = bech32.decode(
       clean.toLowerCase() as `${string}1${string}`,
-      2000,
+      LNURL_MAX_LENGTH,
     );
     const bytes = bech32.fromWords(words);
     return new TextDecoder().decode(Uint8Array.from(bytes));
@@ -72,6 +82,7 @@ export async function resolveLnurlEndpoint(
     headers: {
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(LIGHTNING_TIMEOUTS.LNURL_REQUEST_MS),
   });
 
   if (!response.ok) {
@@ -135,29 +146,11 @@ export interface SentZap {
   receiptPubkey: string;
 }
 
-export interface ZapInvoiceResult {
-  bolt11: string;
+export interface ZapInvoiceResult extends RequestedInvoice {
   /** `null` when the provider has no zap support: a plain payment, no receipt */
   zap: SentZap | null;
   amountSats: number;
   recipientLud16: string;
-}
-
-function assertSendableAmount(
-  amountSats: number,
-  { minSendable, maxSendable }: LNURLPayMetadata,
-): void {
-  if (amountSats * 1000 < minSendable) {
-    throw new Error(
-      `Amount (${amountSats} sats) is below recipient minimum sendable limit (${minSendable / 1000} sats)`,
-    );
-  }
-
-  if (amountSats * 1000 > maxSendable) {
-    throw new Error(
-      `Amount (${amountSats} sats) exceeds recipient maximum sendable limit (${maxSendable / 1000} sats)`,
-    );
-  }
 }
 
 async function signZap(
@@ -176,42 +169,6 @@ async function signZap(
     zapRequest: await params.signer.signEvent(template),
     receiptPubkey: nostrPubkey,
   };
-}
-
-async function fetchInvoice(callbackUrl: URL): Promise<string> {
-  const callbackRes = await fetch(callbackUrl.toString(), {
-    headers: {
-      Accept: 'application/json',
-    },
-  });
-
-  if (!callbackRes.ok) {
-    throw new Error(
-      `Failed to fetch invoice from LNURL callback: HTTP ${callbackRes.status} ${callbackRes.statusText}`,
-    );
-  }
-
-  interface CallbackResponseData {
-    status?: string;
-    reason?: string;
-    pr?: string;
-  }
-
-  const callbackData = (await callbackRes.json()) as CallbackResponseData;
-
-  if (callbackData.status === 'ERROR') {
-    throw new Error(
-      `LNURL callback returned error: ${callbackData.reason || 'Unknown error'}`,
-    );
-  }
-
-  if (!callbackData.pr || typeof callbackData.pr !== 'string') {
-    throw new Error(
-      'LNURL callback did not return a valid BOLT-11 invoice (pr)',
-    );
-  }
-
-  return callbackData.pr;
 }
 
 /**
@@ -238,25 +195,17 @@ export async function createZapInvoice(
   }
 
   const metadata = await resolveLnurlEndpoint(recipientLud16);
+  // Before signing, so the user's signer is not asked for nothing
   assertSendableAmount(amountSats, metadata);
 
   const zap = await signZap(params, metadata);
-
-  const callbackUrl = new URL(metadata.callback);
-  callbackUrl.searchParams.set(
-    'amount',
-    Math.round(amountSats * 1000).toString(),
-  );
-  if (zap) {
-    callbackUrl.searchParams.set('nostr', JSON.stringify(zap.zapRequest));
-  }
-
-  return {
-    bolt11: await fetchInvoice(callbackUrl),
-    zap,
+  const invoice = await requestInvoice(
+    metadata,
     amountSats,
-    recipientLud16,
-  };
+    zap ? JSON.stringify(zap.zapRequest) : undefined,
+  );
+
+  return { ...invoice, zap, amountSats, recipientLud16 };
 }
 
 /**

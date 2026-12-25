@@ -55,6 +55,10 @@ export const NWC_STORAGE_KEY = 'photo_emre_xyz_nwc_connection';
 export const LIGHTNING_TIMEOUTS = {
   /** Time to wait for user to pay invoice via QR or manual wallet */
   INVOICE_POLL_MS: 120_000,
+  /** Pause between two LUD-21 `verify` requests */
+  VERIFY_INTERVAL_MS: 3_000,
+  /** Time to wait for an LNURL provider to answer */
+  LNURL_REQUEST_MS: 10_000,
   /** Time to wait for NWC wallet relay response */
   NWC_REQUEST_MS: 30_000,
   /** Time to wait for WebLN prompt response */
