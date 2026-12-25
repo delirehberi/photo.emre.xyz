@@ -3,13 +3,14 @@
  * photo.emre.xyz
  */
 
+import { photoKey } from './photo-link';
 import { sanitizePubkey } from './sanitizer';
 import type { PhotoMetadata, PhotoPartition } from './types';
 
 export interface PartitionOptions {
   /** Sort order for each partition: 'desc' (newest first, default) or 'asc' (oldest first) */
   sortOrder?: 'asc' | 'desc';
-  /** Deduplicate photos by SHA-256 hash (defaults to true) */
+  /** Deduplicate one uploader's photos by SHA-256 hash (defaults to true) */
   deduplicateByHash?: boolean;
 }
 
@@ -39,9 +40,10 @@ export function partitionPhotos(
   const official: PhotoMetadata[] = [];
   const community: PhotoMetadata[] = [];
 
-  // Track seen SHA-256 hashes to prevent duplicate photo entries
+  // Track what was seen to prevent duplicate photo entries. Attendees are keyed
+  // by uploader and hash: two people can upload the same file.
   const seenOfficialHashes = new Set<string>();
-  const seenCommunityHashes = new Set<string>();
+  const seenCommunityCopies = new Set<string>();
 
   for (const photo of photos) {
     const isOfficial = photo.pubkey.toLowerCase() === cleanOrganizer;
@@ -54,8 +56,9 @@ export function partitionPhotos(
       official.push(photo);
     } else {
       if (deduplicateByHash) {
-        if (seenCommunityHashes.has(photo.sha256)) continue;
-        seenCommunityHashes.add(photo.sha256);
+        const copy = photoKey(photo);
+        if (seenCommunityCopies.has(copy)) continue;
+        seenCommunityCopies.add(copy);
       }
       community.push(photo);
     }

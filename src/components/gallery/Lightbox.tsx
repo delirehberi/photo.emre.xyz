@@ -14,6 +14,9 @@ import { PhotoDeleteDialog } from './PhotoDeleteDialog';
 import { LightboxThumbnails } from './LightboxThumbnails';
 import { PhotoByline } from './PhotoByline';
 import { useSwipe } from './useSwipe';
+import { useViewerPhotoUrl } from './useViewerPhotoUrl';
+import { PhotoShareButton } from './PhotoShareButton';
+import { photoKey } from '@/lib/nostr/photo-link';
 import { useTipRuns } from '@/components/lightning/useTipRuns';
 import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
@@ -67,9 +70,8 @@ export function Lightbox({
   // Sync index when activePhoto changes
   useEffect(() => {
     if (activePhoto && photos.length > 0) {
-      const idx = photos.findIndex(
-        (p) => p.sha256.toLowerCase() === activePhoto.sha256.toLowerCase(),
-      );
+      const key = photoKey(activePhoto);
+      const idx = photos.findIndex((p) => photoKey(p) === key);
       if (idx !== -1) {
         setCurrentIndex(idx);
       }
@@ -78,48 +80,13 @@ export function Lightbox({
 
   const currentPhoto = photos[currentIndex] || activePhoto;
 
-  // Deep-link synchronization: update ?photo=<sha256> on active photo change
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    if (open && currentPhoto) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.get('photo') !== currentPhoto.sha256) {
-        url.searchParams.set('photo', currentPhoto.sha256);
-        window.history.replaceState({}, '', url.toString());
-      }
-    } else if (!open) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('photo')) {
-        url.searchParams.delete('photo');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-  }, [open, currentPhoto]);
-
-  // Handle browser back / forward navigation
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const handlePopState = () => {
-      const url = new URL(window.location.href);
-      const photoParam = url.searchParams.get('photo');
-      if (photoParam) {
-        const foundIndex = photos.findIndex(
-          (p) => p.sha256.toLowerCase() === photoParam.toLowerCase(),
-        );
-        if (foundIndex !== -1) {
-          setCurrentIndex(foundIndex);
-          onOpenChange(true);
-        }
-      } else if (open) {
-        onOpenChange(false);
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [open, photos, onOpenChange]);
+  useViewerPhotoUrl({
+    open,
+    photos,
+    currentPhoto,
+    onSelect: setCurrentIndex,
+    onOpenChange,
+  });
 
   const handlePrevious = useCallback(() => {
     if (photos.length <= 1) return;
@@ -274,6 +241,12 @@ export function Lightbox({
                 </Button>
               )}
 
+              <PhotoShareButton
+                key={photoKey(currentPhoto)}
+                photo={currentPhoto}
+                albumTitle={albumTitle}
+              />
+
               <DialogPrimitive.Close asChild>
                 <Button
                   variant="ghost"
@@ -305,7 +278,7 @@ export function Lightbox({
             {/* Display Image Container */}
             <div className="relative flex h-full w-full items-center justify-center">
               <img
-                key={currentPhoto.sha256}
+                key={photoKey(currentPhoto)}
                 src={currentPhoto.url}
                 alt={
                   currentPhoto.alt ||

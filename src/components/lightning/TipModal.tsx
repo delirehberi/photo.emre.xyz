@@ -3,6 +3,7 @@
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import type { TipRun } from '@/lib/lightning/tip-run';
 import type { TipRecipient } from '@/lib/nostr/tip-recipients';
+import { photoKey } from '@/lib/nostr/photo-link';
 import type { PhotoMetadata } from '@/lib/nostr/types';
 import { TipProgress } from './TipProgress';
 import { TipSetup } from './TipSetup';
@@ -26,8 +27,8 @@ const stopPropagation = (event: { stopPropagation: () => void }) =>
 
 export function TipModal({ target, runs, onClose }: TipModalProps) {
   if (!target) return null;
-  const { sha256 } = target.photo;
-  const run: TipRun | undefined = runs.get(sha256);
+  const key = photoKey(target.photo);
+  const run: TipRun | undefined = runs.get(key);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -41,13 +42,13 @@ export function TipModal({ target, runs, onClose }: TipModalProps) {
           <TipProgress
             run={run}
             onClose={onClose}
-            onReset={() => runs.set(sha256, null)}
+            onReset={() => runs.set(key, null)}
           />
         ) : (
           <TipSetup
             photo={target.photo}
             recipients={target.recipients}
-            onStart={(started) => runs.set(sha256, started)}
+            onStart={(started) => runs.set(key, started)}
           />
         )}
       </DialogContent>

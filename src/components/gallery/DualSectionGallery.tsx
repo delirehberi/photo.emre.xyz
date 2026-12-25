@@ -16,6 +16,9 @@ import { partitionPhotos } from '@/lib/nostr/partition';
 import type { EventAlbum, PhotoMetadata } from '@/lib/nostr/types';
 import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import { usePhotoProfiles } from './usePhotoProfiles';
+import { usePhotoDeepLink } from './usePhotoDeepLink';
+import { PhotoCopyChooser } from './PhotoCopyChooser';
+import type { PhotoLink } from '@/lib/nostr/photo-link';
 import type { Locale } from '@/lib/i18n/dictionary';
 import { MasonryGrid } from './MasonryGrid';
 import { Lightbox } from './Lightbox';
@@ -53,7 +56,7 @@ export interface DualSectionGalleryProps {
   communityPhotos?: PhotoMetadata[];
   /** Profiles the server loaded for the organizer and photo recipients. */
   initialProfiles?: ProfilesByPubkey;
-  initialPhotoHash?: string | null;
+  initialPhotoLink?: PhotoLink | null;
   initialLocale?: Locale;
   initialLoading?: boolean;
   targetId?: string;
@@ -64,7 +67,7 @@ function DualSectionGalleryContent({
   officialPhotos: initialOfficial = [],
   communityPhotos: initialCommunity = [],
   initialProfiles,
-  initialPhotoHash,
+  initialPhotoLink = null,
   initialLoading = false,
   targetId,
 }: DualSectionGalleryProps) {
@@ -274,29 +277,17 @@ function DualSectionGalleryContent({
     targetId,
   });
 
-  // Deep-link resolution: check URL query parameter ?photo=<hash> on mount
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const hashToFind =
-      initialPhotoHash ||
-      new URLSearchParams(window.location.search).get('photo');
-
-    if (hashToFind && allPhotos.length > 0) {
-      const match = allPhotos.find(
-        (p) => p.sha256.toLowerCase() === hashToFind.toLowerCase(),
-      );
-      if (match) {
-        setActivePhoto(match);
-        setLightboxOpen(true);
-      }
-    }
-  }, [initialPhotoHash, allPhotos]);
-
   const handlePhotoClick = useCallback((photo: PhotoMetadata) => {
     setActivePhoto(photo);
     setLightboxOpen(true);
   }, []);
+
+  const linkedCopies = usePhotoDeepLink({
+    photos: allPhotos,
+    link: initialPhotoLink,
+    viewerOpen: lightboxOpen,
+    onOpen: handlePhotoClick,
+  });
 
   // Callback when new photos are uploaded via UploadDrawer
   const applyPhotoDeletion = useCallback(
@@ -697,6 +688,12 @@ function DualSectionGalleryContent({
           </a>
         </div>
       </div>
+
+      <PhotoCopyChooser
+        copies={linkedCopies}
+        profiles={profiles}
+        onChoose={handlePhotoClick}
+      />
 
       {/* Dual Section Tabs: Official Gallery vs Community Submissions */}
       <Tabs
