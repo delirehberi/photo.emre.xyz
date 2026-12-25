@@ -19,6 +19,7 @@ export * from './pool';
 export * from './schemas/profile';
 export * from './schemas/album';
 export * from './schemas/photo';
+export * from './publish-photos';
 
 // Partitioning & Unlisted Album Resolution
 export * from './partition';

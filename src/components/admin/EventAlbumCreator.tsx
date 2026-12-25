@@ -35,7 +35,7 @@ import {
   createCalendarListTemplate,
   formatMonthDTag,
 } from '@/lib/nostr/schemas/calendar';
-import { createPhotoEventTemplate } from '@/lib/nostr/schemas/photo';
+import { publishPhotoBatch } from '@/lib/nostr/publish-photos';
 import {
   EventAlbumFormSchema,
   PhotoUploadSchema,
@@ -75,6 +75,8 @@ interface AttachedPhotoItem {
   thumbnailUrl: string;
   dimensions?: PhotoDimensions;
   sha256?: string;
+  uploadedUrl?: string;
+  uploadedSha256?: string;
   exif?: PhotoExif;
   status: 'hashing' | 'ready' | 'uploading' | 'completed' | 'error';
   progress: number;
@@ -409,31 +411,38 @@ export function EventAlbumCreator() {
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    setBroadcastResults(null);
-    setPublishedEvent(null);
-    setPublishedPhotos([]);
+    if (!publishedEvent) {
+      setBroadcastResults(null);
+      setPublishedEvent(null);
+      setPublishedPhotos([]);
+    }
 
     const effectiveDTag =
-      dTag.trim() || slugify(title) || `event-${Date.now().toString(36)}`;
+      publishedEvent?.tags.find((t) => t[0] === 'd')?.[1] ||
+      dTag.trim() ||
+      slugify(title) ||
+      `event-${Date.now().toString(36)}`;
 
-    const validationResult = EventAlbumFormSchema.safeParse({
-      title,
-      dTag: effectiveDTag,
-      summary: summary.trim() || title.trim(),
-      description,
-      location,
-      coverImage,
-      startDateStr,
-      endDateStr,
-      tags: tagInput,
-    });
+    if (!publishedEvent) {
+      const validationResult = EventAlbumFormSchema.safeParse({
+        title,
+        dTag: effectiveDTag,
+        summary: summary.trim() || title.trim(),
+        description,
+        location,
+        coverImage,
+        startDateStr,
+        endDateStr,
+        tags: tagInput,
+      });
 
-    if (!validationResult.success) {
-      const firstError =
-        validationResult.error.issues[0]?.message ||
-        'Lütfen form alanlarını kontrol ediniz.';
-      setErrorMessage(firstError);
-      return;
+      if (!validationResult.success) {
+        const firstError =
+          validationResult.error.issues[0]?.message ||
+          'Lütfen form alanlarını kontrol ediniz.';
+        setErrorMessage(firstError);
+        return;
+      }
     }
 
     if (!signer || signer.type === 'readOnly') {
@@ -444,63 +453,76 @@ export function EventAlbumCreator() {
     }
 
     setBroadcasting(true);
-    setBroadcastPhase('event');
+    setBroadcastPhase(publishedEvent ? 'photos' : 'event');
 
     try {
-      const parsedStart = startDateStr
-        ? Math.floor(new Date(startDateStr).getTime() / 1000)
-        : undefined;
-      const parsedEnd = endDateStr
-        ? Math.floor(new Date(endDateStr).getTime() / 1000)
-        : undefined;
-
-      const customTags = tagInput
-        .split(',')
-        .map((t) => t.trim().toLowerCase())
-        .filter((t) => t.length > 0);
-
-      const allTags = Array.from(new Set(['event-album', ...customTags]));
-
-      // Phase 1: Broadcast Event Album (Kind 31922) first
-      const template = createEventAlbumTemplate({
-        dTag: effectiveDTag,
-        title: title.trim(),
-        summary: summary.trim() || title.trim(),
-        description: description.trim() || undefined,
-        location: location.trim() || undefined,
-        coverImage: coverImage.trim() || undefined,
-        startDate: parsedStart,
-        endDate: parsedEnd,
-        tags: allTags,
-      });
-
-      const signedEvent = await signer.signEvent(template);
+      let signedEvent = publishedEvent;
       const poolManager = getSharedRelayPool();
-      const { successfulRelays } = await poolManager.publishEvent(
-        signedEvent,
-        DEFAULT_RELAYS,
+
+      if (!signedEvent) {
+        const parsedStart = startDateStr
+          ? Math.floor(new Date(startDateStr).getTime() / 1000)
+          : undefined;
+        const parsedEnd = endDateStr
+          ? Math.floor(new Date(endDateStr).getTime() / 1000)
+          : undefined;
+
+        const customTags = tagInput
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .filter((t) => t.length > 0);
+
+        const allTags = Array.from(new Set(['event-album', ...customTags]));
+
+        // Phase 1: Broadcast Event Album (Kind 31922) first
+        const template = createEventAlbumTemplate({
+          dTag: effectiveDTag,
+          title: title.trim(),
+          summary: summary.trim() || title.trim(),
+          description: description.trim() || undefined,
+          location: location.trim() || undefined,
+          coverImage: coverImage.trim() || undefined,
+          startDate: parsedStart,
+          endDate: parsedEnd,
+          tags: allTags,
+        });
+
+        signedEvent = await signer.signEvent(template);
+        const { successfulRelays } = await poolManager.publishEvent(
+          signedEvent,
+          DEFAULT_RELAYS,
+        );
+
+        const results: RelayBroadcastResult[] = DEFAULT_RELAYS.map((relay) => ({
+          relay,
+          success: successfulRelays.includes(relay),
+        }));
+
+        setBroadcastResults(results);
+        setPublishedEvent(signedEvent);
+      }
+
+      const albumCoordinate = `31922:${signedEvent.pubkey}:${effectiveDTag}`;
+      const pendingPhotos = attachedPhotos.filter(
+        (item) => item.status !== 'completed',
       );
 
-      const results: RelayBroadcastResult[] = DEFAULT_RELAYS.map((relay) => ({
-        relay,
-        success: successfulRelays.includes(relay),
-      }));
-
-      setBroadcastResults(results);
-      setPublishedEvent(signedEvent);
-
-      // Phase 2: If photos are attached, upload each blob to Blossom and broadcast Kind 1063
-      if (attachedPhotos.length > 0) {
+      // Phase 2: Upload remaining blobs, then sign one Kind 20 batch.
+      if (pendingPhotos.length > 0) {
         setBroadcastPhase('photos');
-        setUploadedPhotosCount(0);
+        setUploadedPhotosCount(
+          attachedPhotos.filter((item) => item.status === 'completed').length,
+        );
 
-        const albumCoordinate = `31922:${signedEvent.pubkey}:${effectiveDTag}`;
         const blossom = new BlossomClient(selectedServerUrl);
-        const uploadedList: PhotoMetadata[] = [];
+        const successfulUploads: Array<{
+          item: AttachedPhotoItem;
+          descriptor: { url: string; sha256: string };
+        }> = [];
         let failedPhotosCount = 0;
 
-        for (let i = 0; i < attachedPhotos.length; i++) {
-          const item = attachedPhotos[i];
+        for (let i = 0; i < pendingPhotos.length; i++) {
+          const item = pendingPhotos[i];
 
           const photoValidation = PhotoUploadSchema.safeParse({
             fileName: item.name,
@@ -522,6 +544,17 @@ export function EventAlbumCreator() {
                   : p,
               ),
             );
+            continue;
+          }
+
+          if (item.uploadedUrl && item.uploadedSha256) {
+            successfulUploads.push({
+              item,
+              descriptor: {
+                url: item.uploadedUrl,
+                sha256: item.uploadedSha256,
+              },
+            });
             continue;
           }
 
@@ -547,44 +580,23 @@ export function EventAlbumCreator() {
               },
             });
 
-            const photoTemplate = createPhotoEventTemplate({
-              url: descriptor.url,
-              sha256: descriptor.sha256,
-              dimensions: item.dimensions || { width: 1920, height: 1080 },
-              albumCoordinate,
-              mimeType: item.file.type || 'image/jpeg',
-              alt: item.name,
-              summary: item.name.replace(/\.[^/.]+$/, ''),
-              exif: item.exif,
-            });
-
-            const signedPhotoEvent = await signer.signEvent(photoTemplate);
-            await poolManager.publishEvent(signedPhotoEvent, DEFAULT_RELAYS);
-
-            uploadedList.push({
-              id: signedPhotoEvent.id,
-              pubkey: signedPhotoEvent.pubkey,
-              url: descriptor.url,
-              sha256: descriptor.sha256,
-              mimeType: item.file.type || 'image/jpeg',
-              dimensions: item.dimensions || {
-                width: 1920,
-                height: 1080,
-                aspectRatio: 1.7778,
-              },
-              albumCoordinate,
-              summary: item.name.replace(/\.[^/.]+$/, ''),
-              createdAt: signedPhotoEvent.created_at,
-            });
-
+            successfulUploads.push({ item, descriptor });
             setAttachedPhotos((prev) =>
               prev.map((p) =>
                 p.id === item.id
-                  ? { ...p, status: 'completed', progress: 100 }
+                  ? {
+                      ...p,
+                      uploadedUrl: descriptor.url,
+                      uploadedSha256: descriptor.sha256,
+                      sha256: descriptor.sha256,
+                    }
                   : p,
               ),
             );
-            setUploadedPhotosCount(i + 1);
+            setUploadedPhotosCount(
+              attachedPhotos.filter((photo) => photo.status === 'completed')
+                .length + successfulUploads.length,
+            );
           } catch (uploadErr) {
             failedPhotosCount++;
             const errMsg =
@@ -599,30 +611,67 @@ export function EventAlbumCreator() {
           }
         }
 
-        setPublishedPhotos(uploadedList);
+        if (successfulUploads.length > 0) {
+          const { photos: publishedBatch } = await publishPhotoBatch({
+            signer,
+            albumCoordinate,
+            title: title.trim() || undefined,
+            relays: DEFAULT_RELAYS,
+            items: successfulUploads.map(({ item, descriptor }) => ({
+              url: descriptor.url,
+              sha256: descriptor.sha256,
+              dimensions: item.dimensions || { width: 1920, height: 1080 },
+              mimeType: item.file.type || 'image/jpeg',
+              alt: item.name,
+              summary: item.name.replace(/\.[^/.]+$/, ''),
+              exif: item.exif,
+            })),
+          });
 
-        // Handle success vs partial/full failure
+          setPublishedPhotos((prev) => [...prev, ...publishedBatch]);
+          setAttachedPhotos((prev) =>
+            prev.map((photo) => {
+              const uploaded = successfulUploads.find(
+                (entry) => entry.item.id === photo.id,
+              );
+              if (!uploaded) return photo;
+              const matched = publishedBatch.find(
+                (published) =>
+                  published.sha256.toLowerCase() ===
+                  uploaded.descriptor.sha256.toLowerCase(),
+              );
+              if (!matched) return photo;
+              return { ...photo, status: 'completed', progress: 100 };
+            }),
+          );
+        }
+
         if (failedPhotosCount > 0) {
           setErrorMessage(
-            `Etkinlik albümü başarıyla oluşturuldu fakat ${failedPhotosCount} fotoğraf Blossom sunucusuna aktarılamadı. Lütfen sunucu yetkilerini kontrol ediniz. Fotoğrafları daha sonra albüm sayfasından da ekleyebilirsiniz.`,
+            `Etkinlik albümü yayınlandı fakat ${failedPhotosCount} fotoğraf yüklenemedi. Başarılı fotoğraflar tek bir Kind 20 olayıyla yayınlandı. Kalan fotoğrafları yeniden deneyebilirsiniz.`,
+          );
+        } else if (successfulUploads.length === 0) {
+          setErrorMessage(
+            'Etkinlik albümü yayınlandı fakat fotoğraflar Blossom sunucusuna aktarılamadı. Lütfen sunucu yetkilerini kontrol ediniz ve kalan fotoğrafları yeniden deneyiniz.',
           );
         } else {
-          // Smoothly scroll viewport to top and start 4-second redirect
           if (typeof window !== 'undefined') {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }
           setRedirectCountdown(4);
         }
+      } else if (!publishedEvent) {
+        if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        setRedirectCountdown(4);
       } else {
-        // No attached photos, scroll and redirect immediately
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         setRedirectCountdown(4);
       }
 
-      // Invalidate edge cache for the new album and all listing directories
-      const albumCoordinate = `31922:${signedEvent.pubkey}:${effectiveDTag}`;
       if (typeof window !== 'undefined') {
         try {
           await invalidateEdgeCache({
@@ -632,7 +681,6 @@ export function EventAlbumCreator() {
             body: { coordinate: albumCoordinate, paths: LISTING_PAGE_PATHS },
           });
         } catch (invalErr: unknown) {
-          // The album is already published; stop the redirect so the error stays visible.
           setRedirectCountdown(null);
           setErrorMessage((current) =>
             [
@@ -1164,8 +1212,8 @@ export function EventAlbumCreator() {
             </div>
             <p className="text-[11px] text-zinc-500">
               Albüm oluşturulurken doğrudan fotoğraf yükleyebilirsiniz. Önce
-              etkinlik albümü (Kind 31922) yayınlanacak, ardından fotoğraflar
-              (Kind 1063) albüme bağlanarak Blossom'a yüklenecektir.
+              etkinlik albümü (Kind 31922) yayınlanacak, ardından yüklenen
+              fotoğraflar tek bir Kind 20 olayıyla albüme bağlanacaktır.
             </p>
 
             <div
@@ -1314,7 +1362,10 @@ export function EventAlbumCreator() {
                 ? broadcastPhase === 'event'
                   ? 'Etkinlik Albümü Yayınlanıyor (1/2)...'
                   : `Fotoğraflar Yükleniyor (${uploadedPhotosCount}/${attachedPhotos.length})...`
-                : 'Etkinlik Albümünü İmzala ve Yayınla (Beta: Ücretsiz)'}
+                : publishedEvent &&
+                    attachedPhotos.some((photo) => photo.status !== 'completed')
+                  ? 'Kalan Fotoğrafları Yeniden Dene'
+                  : 'Etkinlik Albümünü İmzala ve Yayınla (Beta: Ücretsiz)'}
             </span>
           </Button>
         </form>

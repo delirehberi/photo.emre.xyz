@@ -21,13 +21,8 @@ import { BlossomClient } from '@/lib/blossom/client';
 import { calculateBlobSha256 } from '@/lib/blossom/hasher';
 import { extractImageDimensions } from '@/lib/media/dimensions';
 import { extractExifFromBlob } from '@/lib/media/exif';
-import {
-  createPhotoEventTemplate,
-  createPictureEventTemplate,
-  extractPhotosFromEvent,
-} from '@/lib/nostr/schemas/photo';
 import { PhotoUploadSchema } from '@/lib/nostr/schemas/forms';
-import { getSharedRelayPool } from '@/lib/nostr/pool';
+import { publishPhotoBatch } from '@/lib/nostr/publish-photos';
 import { DEFAULT_RELAYS } from '@/lib/nostr/config';
 import { BlossomServerSelector } from '@/components/blossom/BlossomServerSelector';
 import { useBlossomServer } from '@/lib/blossom/useBlossomServer';
@@ -54,6 +49,8 @@ export interface QueueItem {
   dimensions?: { width: number; height: number };
   exif?: PhotoExif;
   sha256?: string;
+  uploadedUrl?: string;
+  uploadedSha256?: string;
   status: UploadStatus;
   progress: number;
   error?: string;
@@ -234,7 +231,6 @@ export function UploadDrawer({
       const targetServer =
         activeServerUrl || selectedServerUrl || DEFAULT_BLOSSOM_SERVER_URL;
       const blossom = new BlossomClient(targetServer);
-      const pool = getSharedRelayPool();
 
       interface UploadedSuccess {
         item: QueueItem;
@@ -265,6 +261,14 @@ export function UploadDrawer({
           continue;
         }
 
+        if (item.uploadedUrl && item.uploadedSha256) {
+          successfulUploads.push({
+            item,
+            descriptor: { url: item.uploadedUrl, sha256: item.uploadedSha256 },
+          });
+          continue;
+        }
+
         // Update to authorizing
         setQueue((prev) =>
           prev.map((q) =>
@@ -290,6 +294,18 @@ export function UploadDrawer({
           });
 
           successfulUploads.push({ item, descriptor });
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id
+                ? {
+                    ...q,
+                    uploadedUrl: descriptor.url,
+                    uploadedSha256: descriptor.sha256,
+                    sha256: descriptor.sha256,
+                  }
+                : q,
+            ),
+          );
         } catch (itemErr: unknown) {
           const errMsg =
             itemErr instanceof Error ? itemErr.message : 'Upload failed';
@@ -307,55 +323,31 @@ export function UploadDrawer({
         return;
       }
 
-      // 2. Build Single NIP-68 Kind 20 (or Kind 1063 for 1 file) Nostr Event Template
-      const template =
-        successfulUploads.length > 1
-          ? createPictureEventTemplate({
-              albumCoordinate,
-              title: albumTitle || undefined,
-              items: successfulUploads.map(({ item, descriptor }) => ({
-                url: descriptor.url,
-                sha256: descriptor.sha256,
-                dimensions: item.dimensions || { width: 1920, height: 1080 },
-                mimeType: item.file.type || 'image/jpeg',
-                alt: item.fileName,
-                summary: item.fileName.replace(/\.[^/.]+$/, ''),
-                exif: item.exif,
-              })),
-            })
-          : createPhotoEventTemplate({
-              url: successfulUploads[0].descriptor.url,
-              sha256: successfulUploads[0].descriptor.sha256,
-              dimensions: successfulUploads[0].item.dimensions || {
-                width: 1920,
-                height: 1080,
-              },
-              albumCoordinate,
-              mimeType: successfulUploads[0].item.file.type || 'image/jpeg',
-              alt: successfulUploads[0].item.fileName,
-              summary: successfulUploads[0].item.fileName.replace(
-                /\.[^/.]+$/,
-                '',
-              ),
-              exif: successfulUploads[0].item.exif,
-            });
+      // Sign and publish one Kind 20 event for every photo that uploaded.
+      const { photos: publishedPhotos } = await publishPhotoBatch({
+        signer,
+        albumCoordinate,
+        title: albumTitle || undefined,
+        relays: DEFAULT_RELAYS,
+        items: successfulUploads.map(({ item, descriptor }) => ({
+          url: descriptor.url,
+          sha256: descriptor.sha256,
+          dimensions: item.dimensions || { width: 1920, height: 1080 },
+          mimeType: item.file.type || 'image/jpeg',
+          alt: item.fileName,
+          summary: item.fileName.replace(/\.[^/.]+$/, ''),
+          exif: item.exif,
+        })),
+      });
 
-      // 3. Sign event once with user signer
-      const signedEvent = await signer.signEvent(template);
-
-      // 4. Broadcast event to Nostr relay mesh
-      await pool.publishEvent(signedEvent, DEFAULT_RELAYS);
-
-      // 5. Unpack published photos
-      const publishedPhotos = extractPhotosFromEvent(signedEvent);
-
-      // 6. Map published photos back to queue items
+      // Map published photos back to queue items
       setQueue((prev) =>
         prev.map((q) => {
           const matchedPhoto = publishedPhotos.find(
             (p) =>
-              p.sha256.toLowerCase() === (q.sha256 || '').toLowerCase() ||
-              p.url === q.thumbnailUrl,
+              p.sha256.toLowerCase() ===
+                (q.uploadedSha256 || q.sha256 || '').toLowerCase() ||
+              p.url === q.uploadedUrl,
           );
           if (matchedPhoto) {
             return {
@@ -371,13 +363,17 @@ export function UploadDrawer({
 
       setIsUploading(false);
 
-      if (publishedPhotos.length === queue.length) {
+      const alreadyCompleted = queue.filter(
+        (item) => item.status === 'completed',
+      ).length;
+      const remainingCount =
+        queue.length - alreadyCompleted - publishedPhotos.length;
+
+      if (remainingCount <= 0) {
         setUploadComplete(true);
       } else if (publishedPhotos.length > 0) {
-        setUploadComplete(true);
-        setGeneralError(
-          `${queue.length - publishedPhotos.length} ${t.upload.uploadPartialError}`,
-        );
+        setUploadComplete(false);
+        setGeneralError(`${remainingCount} ${t.upload.uploadPartialError}`);
       } else {
         setUploadComplete(false);
         setGeneralError(t.upload.uploadServerFailed);
