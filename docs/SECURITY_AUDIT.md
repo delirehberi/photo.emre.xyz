@@ -1,22 +1,32 @@
 # Security & Cryptography Audit Report: photo.emre.xyz
 
 > **Audit Date**: 2026-09-06  
+> **Revised**: 2026-12-25 (PHO-28), every claim checked against the code and tests named below  
 > **Scope**: Nostr Protocol Engine, Blossom Media Pipeline, Cloudflare Edge Caching, Authentication Gateways, and SSR Hydration Islands.  
-> **Target**: `photo.emre.xyz` (v0.1.0)
+> **Target**: `photo.emre.xyz` (v0.1.0 for the original audit, v1.0.0 for this revision)
+
+Status key used in this report:
+
+- **Verified**: the code does what is described, and a named test covers it.
+- **Partial**: the mitigation exists, but a limitation is stated in the same section.
+- **Corrected**: the original 2026-09-06 wording did not match the code. The text here replaces it.
 
 ---
 
 ## 1. Executive Summary
 
-`photo.emre.xyz` has been audited against modern web, cryptographic, and decentralized system threat models. Because the platform follows a **zero-database architecture** (relying entirely on the Nostr relay mesh and Blossom content-addressed storage), traditional attack surfaces such as SQL injection, ORM vulnerabilities, remote database credential theft, and database corruption do not exist.
+`photo.emre.xyz` has no application database. `wrangler.jsonc` declares no D1, KV, R2 or Durable Object binding. Content lives on Nostr relays and Blossom servers, so SQL injection and database credential theft are not part of the attack surface.
 
 The primary security surfaces audited are:
-1. **Nostr Event Cryptographic Integrity & Signature Verification**
-2. **Cross-Site Scripting (XSS) & Content Injection Sanitization**
-3. **Admin Challenge-Response & Replay Attack Mitigation**
-4. **Secret Key Memory Hygiene & Ephemeral Key Handling**
-5. **Edge Caching & Cloudflare Worker Security Headers**
-6. **Blossom NIP-98 HTTP Authorization Verification**
+
+1. Nostr event signature verification (`src/lib/nostr/pool.ts`)
+2. Cross-site scripting and content injection (`src/lib/nostr/sanitizer.ts`, `src/lib/media/watermark.ts`)
+3. Admin challenge-response and replay limits (`src/lib/nostr/admin.ts`)
+4. Browser storage of the private key (nsec) and the wallet connection secret (`src/lib/security/`)
+5. Edge caching and response headers (`src/middleware.ts`, `src/lib/security/headers.ts`)
+6. Blossom NIP-98 authorization (`src/lib/blossom/auth.ts`)
+
+Three weaknesses are open: signed admin and cache-purge events can be replayed inside their time window, the remote signer (bunker) login URI is stored in plain text, and the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources. One check is also outstanding: the policy that Astro sends in a production build. Section 5 lists all four.
 
 ---
 
@@ -24,86 +34,165 @@ The primary security surfaces audited are:
 
 | Threat Vector | Severity | Vulnerability Description | Mitigation Implemented | Audit Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Forged Nostr Events** | Critical | Malicious relays or MITM injectors spoofing Kind 0, 31922, or 1063 events. | Strict Schnorr cryptographic signature verification (`verifyEvent` from `nostr-tools/pure`) enforced across all relay ingestion (`RelayPoolManager`). Unverified events are dropped immediately. | **PASS** |
-| **XSS via User Content** | High | Malicious HTML/JavaScript in album titles, summaries, profile display names, or EXIF metadata. | Comprehensive HTML and attribute sanitization (`src/lib/nostr/sanitizer.ts`) using regex stripping and entity encoding. SVG watermark labels escaped against XML injection. | **PASS** |
-| **Admin Signature Replay Attack** | High | Intercepting a valid admin authorization event and replaying it against `/api/admin/verify` or `/api/cache/invalidate`. | Nonce-based challenges with strict timestamp drift validation (`ADMIN_CHALLENGE_TIMEOUT_SECONDS = 120s`). Out-of-window requests are rejected. | **PASS** |
-| **Private Key (`nsec`) Exposure** | Critical | Memory leaks, accidental logging, or cleartext retention of generated administrator keys. | `nsec` strings are rendered inside masked password fields with one-time reveal toggles. Keys are never logged to console or sent over the network. | **PASS** |
-| **Clickjacking & MIME Confusion** | Medium | Embedding gallery pages inside malicious iframes or forcing incorrect MIME execution. | Astro middleware injects `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and a restrictive `Content-Security-Policy`. | **PASS** |
-| **Relay Query DoS & Edge Exhaustion** | Medium | Repeated requests overloading upstream Nostr relays or Worker execution limits. | Cloudflare Cache API with SWR headers (`s-maxage=60, stale-while-revalidate=300`) caches SSR payloads and relay queries at 300+ PoPs. | **PASS** |
-| **Unauthorized Cache Purge** | Medium | Malicious actors purging edge caches to degrade performance. | `/api/cache/invalidate` enforces cryptographic Nostr signature verification (Admin pubkey or event author matching coordinate). | **PASS** |
+| **Forged Nostr Events** | Critical | Malicious relays or MITM injectors spoofing Kind 0, 31922, or 1063 events. | Schnorr signature check on a clean copy of each event (`toCleanEvent` and `isVerifiedEvent` in `src/lib/nostr/pool.ts`). Failing events are dropped. Tests: `tests/nostr/pool.test.ts`. | **Verified** (section 3.1) |
+| **XSS via User Content** | High | Malicious HTML or JavaScript in album titles, summaries, profile names, or EXIF metadata. | Tag stripping and HTML escaping in `src/lib/nostr/sanitizer.ts`, URL scheme allow-list in `sanitizeUrl`, XML escaping of watermark labels in `escapeXml`. Two raw-HTML sinks exist: a locally generated QR code, and a JSON-LD data block that `serializeJsonLd` escapes. | **Partial** (section 3.5) |
+| **Admin Signature Replay Attack** | High | Re-sending a valid admin authorization event to `/api/admin/verify` or `/api/cache/invalidate`. | Signature, kind, URL, method and challenge checks, plus a timestamp window of 120 seconds (`ADMIN_CHALLENGE_TIMEOUT_SECONDS`). The server stores no used nonces, so a replay inside the window is accepted. | **Partial** (section 3.3) |
+| **Private Key (`nsec`) Exposure** | Critical | Memory leaks, accidental logging, or cleartext retention of keys. | Keys are encrypted at rest in browser storage (section 3.4). The reveal modal masks the key by default. | **Partial** (section 3.4, section 3.4.4) |
+| **Clickjacking & MIME Confusion** | Medium | Embedding gallery pages in frames, or MIME sniffing. | `X-Frame-Options: DENY`, `frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` in `SECURITY_HEADERS` (`src/lib/security/headers.ts`), set by `onRequest` in `src/middleware.ts`. | **Verified** (section 4) |
+| **Relay Query DoS & Edge Exhaustion** | Medium | Repeated requests overloading upstream relays or Worker execution limits. | Cloudflare edge cache for public SSR routes and read-only endpoints, with `s-maxage=60, stale-while-revalidate=300` (`DEFAULT_CACHE_CONFIG` in `src/lib/cache/edge-cache.ts`). | **Verified** (section 4.1) |
+| **Unauthorized Cache Purge** | Medium | Malicious actors purging edge caches to degrade performance. | `/api/cache/invalidate` verifies a signed NIP-98 event, allows admins to purge anything, and allows other users to purge only coordinates under their own pubkey (`src/pages/api/cache/invalidate.ts`). The replay limit in section 3.3 applies here too. | **Partial** (section 3.6) |
 
 ---
 
 ## 3. Detailed Cryptographic & Code Review
 
 ### 3.1 Nostr Event Signature Verification
-- **Implementation**: `src/lib/nostr/pool.ts` (`RelayPoolManager.queryEvents`, `RelayPoolManager.queryOne`).
-- **Review**: Inbound events are sanitized and verified using `@nostr/tools/pure:verifyEvent`. In particular, clean object copies are constructed before verification to prevent prototype tampering or in-memory `verifiedSymbol` spoofing:
-  ```typescript
-  const cleanEvent: NostrEvent = {
-    id: event.id,
-    pubkey: event.pubkey,
-    created_at: event.created_at,
-    kind: event.kind,
-    tags: event.tags,
-    content: event.content,
-    sig: event.sig,
-  };
-  const isValid = verifyEvent(cleanEvent);
-  ```
-- **Finding**: Passed. Forged signatures and tampered events are rejected unconditionally.
+
+- **Implementation**: `src/lib/nostr/pool.ts`: `toCleanEvent`, `isVerifiedEvent`, `RelayPoolManager.queryEvents`, `RelayPoolManager.queryOne`.
+- **Review**: `toCleanEvent` builds a new object containing only `id`, `pubkey`, `created_at`, `kind`, `tags`, `content` and `sig`. That copy is what `verifyEvent` from `nostr-tools/pure` checks. Any verification marker on the incoming object is discarded, so a relay cannot mark a forged event as already verified. `queryEvents` and `queryOne` drop events that fail the check. Verification is on by default (`options.verifySignatures ?? true`), and callers can turn it off explicitly.
+- **Other call sites**: the same clean-copy pattern is used in `src/pages/api/cache/invalidate.ts` (`verifyEvent` on `cleanEvent`), `src/lib/nostr/admin.ts` (`verifyAdminChallenge`) and `src/lib/lightning/settlement.ts`. `src/lib/blossom/auth.ts` calls `verifyEvent` on the event parsed from the request header, which has no verification marker to spoof.
+- **Tests**:
+  - `tests/nostr/pool.test.ts`: "filters out cryptographically forged events when verifySignatures is enabled", "rejects a forged event that carries the verified marker in queryEvents", and "rejects a forged event that carries the verified marker in queryOne".
+  - `tests/security/security-audit.test.ts`: "rejects tampered event content on clean event copy" and "rejects tampered signature on clean event copy". These call `verifyEvent` directly on a clean copy, so they show the pattern but do not exercise `pool.ts`.
+- **Finding**: **Verified**. Forged signatures and tampered events are rejected.
 
 ### 3.2 Dynamic Watermark SVG Injection Defense
-- **Implementation**: `src/lib/media/transformer.ts`, `src/lib/media/watermark.ts`.
-- **Review**: The content-owner watermark label is dynamically derived from `nip05`, `display_name`, or `name`. If an attacker registers a profile name like `<script>alert(1)</script>` or `"><text>exploit`, the label is properly sanitized via `escapeXml`:
-  ```typescript
-  export function escapeXml(unsafe: string): string {
-    return unsafe
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
-  }
-  ```
-- **Finding**: Passed. Dynamic SVG overlays cannot be hijacked for XML external entity (XXE) or script injection attacks.
+
+- **Implementation**: `src/lib/media/watermark.ts` (`resolveWatermarkLabel`, `escapeXml`, `createWatermarkBadgeSvg`), applied to images by `applyWatermarkTransformation` in `src/lib/media/transformer.ts`.
+- **Review**: `resolveWatermarkLabel` chooses the label from `nip05`, then `displayName`, then `name`, with a fallback default. `createWatermarkBadgeSvg` passes the label through `escapeXml`, which replaces `&`, `<`, `>`, `"` and `'`. A profile name such as `<script>alert(1)</script>` therefore appears as text inside the SVG.
+- **Tests**: `tests/media/watermark.test.ts`: "prioritizes nip05 over displayName and name", "escapes XML special characters safely", and "generates a valid SVG badge with escaped label". `tests/security/security-audit.test.ts`: "escapes XML/SVG entities in watermark strings to prevent SVG injection".
+- **Finding**: **Verified** for the watermark label.
 
 ### 3.3 Admin Challenge-Response Cryptography
-- **Implementation**: `src/lib/nostr/admin.ts`.
-- **Review**:
-  1. Nonce entropy: 128-bit cryptographically secure pseudorandom number generator (`crypto.getRandomValues`).
-  2. Signature verification: Enforced against the configured `ADMIN_PUBKEY`.
-  3. Window constraint: $\Delta t \le 120\text{ seconds}$ prevents replay attacks even if nonces are observed on public transport.
-- **Finding**: Passed. Cryptographically sound.
 
-### 3.4 Secret Key Handling in UI Islands
-- **Implementation**: `src/components/auth/KeypairRevealModal.tsx`.
+- **Implementation**: `src/lib/nostr/admin.ts` (`createAdminChallenge`, `createAdminChallengeTemplate`, `verifyAdminChallenge`), `ADMIN_CHALLENGE_TIMEOUT_SECONDS` in `src/lib/nostr/config.ts`, routes in `src/pages/api/admin/verify.ts`.
 - **Review**:
-  1. Key generation uses `generateSecretKey()` (32 random bytes from Web Crypto).
-  2. Form fields default to masked state (`type="password"`).
-  3. Clipboard operations clear temporary string handles.
-  4. Keys are stored ephemerally in React state and never committed to `localStorage` or `sessionStorage` in unencrypted form.
-- **Finding**: Passed. High-security memory hygiene.
+  1. Challenge: 16 random bytes from `crypto.getRandomValues`, prefixed with a timestamp (`createAdminChallenge`).
+  2. Verification (`verifyAdminChallenge`): the event must be a kind 27235 NIP-98 event, its signature must verify on a clean copy, its signer must equal `ADMIN_PUBKEY`, its `u` tag must match the verify URL, its `method` tag must be `POST`, its `created_at` must be within 120 seconds of the server clock, and its `challenge` tag must equal the challenge string sent in the request body.
+  3. **Limit**: the server keeps no record of issued or used nonces. `verifyAdminChallenge` accepts any challenge string the client sends, and nothing marks an event as used. A signed event captured in transit can therefore be sent again and accepted at any point inside the 120-second window. The window limits how long a captured event stays useful. It does not prevent replay.
+- **Tests**: `tests/api/admin-verify.test.ts`: "GET returns a fresh challenge with timestamp and expiration" and "POST returns 401 when signed challenge does not match ADMIN_PUBKEY". `tests/security/security-audit.test.ts`: "rejects challenges with expired timestamps beyond allowable clock drift" and "rejects challenges with mismatched nonce". No test covers replay of a valid event.
+- **Finding**: **Partial**. The signature, key, URL, method and time checks hold. The original claim that nonces prevent replay was **Corrected**. See section 5.
+
+### 3.4 Key and Wallet Secret Storage
+
+This section covers two secrets: the private key (nsec or hex secret) used for an nsec login, and the Nostr Wallet Connect (NWC) connection string, which contains the wallet client secret. Both are encrypted with the same key.
+
+#### 3.4.1 Where each secret is stored
+
+| Secret | Set by | Browser storage | Lifetime |
+| :--- | :--- | :--- | :--- |
+| nsec login (hex secret) | `loginWithPrivateKey` in `src/lib/nostr/auth/context.tsx` through `privateKeySession.write` | `sessionStorage`, under `photo_auth_session_sec_encrypted` (`src/lib/security/private-key-session.ts`) | Current tab session. Removed on logout and when switching to another login type. |
+| NWC connection string | `storeNWC` in `src/lib/lightning/nwc.ts` | `localStorage`, under `photo_emre_xyz_nwc_connection` (`NWC_STORAGE_KEY` in `src/lib/lightning/config.ts`) | Persists until the user disconnects, or logs out (`logout` clears it through `clearStoredNWC`). |
+| Bunker URI (NIP-46 login) | `loginWithBunker` and `loginWithNip46Signer` in `src/lib/nostr/auth/context.tsx` | `localStorage`, under `photo_auth_bunker_uri`, **in plain text** | Persists until logout. See section 5. |
+
+Both encrypted secrets use `EncryptedSecretStorage` (`src/lib/security/encrypted-storage.ts`). On each read, a legacy plaintext value is re-encrypted and the plaintext copy is removed. If encryption fails, the plaintext is not kept, and the user must sign in again.
+
+#### 3.4.2 Where the encryption key lives
+
+- **Generation**: `getStorageKey` in `src/lib/security/storage-key.ts` creates an AES-GCM 256-bit key with `crypto.subtle.generateKey`, with `extractable = false` and usages `encrypt` and `decrypt`.
+- **Storage**: the key is stored as a `CryptoKey` object in IndexedDB, database `photo_secret_storage`, object store `keys`, record `browser-secrets`. Browsers keep it per origin, so it is never sent to the server.
+- **First use**: `readOrCreateKey` runs in one `readwrite` transaction. A second tab that initialises at the same moment reuses the committed key and does not overwrite it.
+- **Ciphertext format**: `encrypt` in `src/lib/security/encrypted-storage.ts` writes a JSON envelope `{ version, iv, ciphertext }`. The IV is 12 random bytes, generated per save. The additional authenticated data is the storage slot name, so a ciphertext copied into another slot fails to decrypt.
+- **Tests**:
+  - `src/lib/security/storage-key.test.ts`: "reuses the committed key when two pages initialize concurrently", "reports an IndexedDB open failure", and "reports aborted key transactions and closes the connection".
+  - `src/lib/security/encrypted-storage.test.ts`: "encrypts with a non-extractable key and decrypts after a page reload", "uses a fresh IV on every save", "migrates plaintext once and keeps it out of browser storage", "rejects tampered ciphertext and clears the unusable record", "binds ciphertext to its storage slot", "fails closed if the IndexedDB key has been deleted", and "preserves separate session and wallet lifetimes using one key".
+  - `src/lib/security/private-key-session.test.tsx`: "persists an encrypted nsec login and removes auth and wallet secrets on logout" and "does not authenticate when encrypted persistence fails".
+
+#### 3.4.3 What the encryption protects against
+
+- Plain-text secrets in `sessionStorage` or `localStorage`. The stored values are an encrypted envelope, and the test "persists an encrypted nsec login" asserts that the hex secret does not appear in the stored value.
+- Tampering with or moving a stored value. AES-GCM authentication fails on modified ciphertext, and the slot name binding stops a value being moved between slots.
+- Copies of the browser storage data taken without the IndexedDB key. The key is a non-extractable `CryptoKey`, so page script cannot read its raw bytes.
+
+#### 3.4.4 What the encryption does not protect against
+
+- **Script running on the page.** The decryption path runs in the same origin. Any script that runs there, including injected script (XSS), a compromised dependency, or a browser extension with page access, can call `getStorageKey` and `EncryptedSecretStorage.read`, and receive the plaintext secret. The encryption does not add a barrier against that.
+- **Someone with access to the browser profile.** The encrypted values and the IndexedDB key sit in the same browser profile. Whoever can read the profile's files can usually read both. The key is not bound to a device, a passphrase or a hardware key.
+- **Memory.** Once decrypted, the secret is held in JavaScript memory as a hex string or a `Uint8Array`, and `PrivateKeySigner` keeps the key for the life of the session. JavaScript cannot wipe these values reliably.
+- **Wallet secret exposure.** The NWC connection string is persisted in `localStorage`, so it survives browser restarts until logout or disconnect.
+
+The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/KeypairRevealModal.tsx`) shows a freshly generated nsec as a row of dots until the user presses the reveal toggle. It keeps the nsec in its props and does not write it to browser storage. The copy buttons call `navigator.clipboard.writeText` and do not clear the clipboard afterwards. The backup button (`handleDownloadBackup`) saves the nsec to an unencrypted JSON file, so the user has to protect that file. Keys come from `generateNostrKeypair` in `src/lib/nostr/keys.ts`, which uses `generateSecretKey` from `nostr-tools/pure`. Tests: `tests/nostr/keys.test.ts` ("generates cryptographically valid keypairs with matching pubkey and npub") and `tests/security/security-audit.test.ts` ("generates cryptographically secure 32-byte keys and valid npub/nsec bech32 formats").
+
+- **Finding**: **Corrected**. The original text said the key was masked in a password field, that clipboard operations clear temporary string handles, and that keys are never stored in the browser. The reveal modal uses a masked `span`, not an `input type="password"`. Nothing is cleared from the clipboard. The nsec login secret is stored in `sessionStorage`, but encrypted.
+
+### 3.5 Input Sanitization
+
+- **Implementation**: `src/lib/nostr/sanitizer.ts`: `escapeHtml`, `sanitizeText`, `sanitizeUrl`, `sanitizeSha256`, `sanitizePubkey`, `sanitizeCoordinate`.
+- **Review**:
+  - `escapeHtml` replaces `&`, `<`, `>`, `"` and `'`.
+  - `sanitizeText` removes anything that looks like a tag with a regular expression, trims the result, and limits its length (2000 characters by default). This is pattern stripping, not an HTML parser. It is not the main defence.
+  - `sanitizeUrl` accepts only `http:` and `https:` URLs.
+  - The main defence is that user content is rendered as React text, which React escapes. There are two raw-HTML sinks. `dangerouslySetInnerHTML` in `src/components/auth/AuthModal.tsx` renders an SVG from `generateQrSvg` (`src/lib/media/qr.ts`) for the NIP-46 pairing URI, which the app generates itself. `set:html` in `src/layouts/BaseLayout.astro` writes the JSON-LD data block, which can contain user-controlled metadata such as event titles. `serializeJsonLd` (`src/lib/security/headers.ts`) escapes every `<`, so that metadata cannot close the script element.
+- **Tests**: `tests/nostr/sanitizer.test.ts`: "escapes dangerous HTML characters", "strips HTML tags and trims whitespace", and "blocks dangerous URL schemes". `tests/security/security-audit.test.ts`: "escapes dangerous HTML characters (<, >, &, \", ') from user content" and "keeps malicious metadata inside its JSON-LD data block" (`serializeJsonLd` in `src/lib/security/headers.ts`).
+- **Finding**: **Partial**. The original claim of "comprehensive HTML and attribute sanitization" was **Corrected**. The protection comes from React escaping plus the helpers above, not from attribute-level sanitization.
+
+### 3.6 Cache Purge Authorization
+
+- **Implementation**: `src/pages/api/cache/invalidate.ts`.
+- **Review**: the request must carry a NIP-98 event (kind 27235). The event is verified on a clean copy, and its `created_at` must be within `ADMIN_CHALLENGE_TIMEOUT_SECONDS` of the server clock. Admins may purge any coordinate, slug or path. Other signers may purge only a coordinate whose pubkey matches their own, and may not send raw paths or slugs.
+- **Limit**: as with the admin challenge, there is no nonce store, so a captured event can be replayed inside the 120-second window. The effect of a replay is a repeated purge of the same cache entries.
+- **Tests**: `tests/api/cache-invalidate.test.ts`: "returns 401 when the authorization event is outside the drift window", "returns 403 when non-admin user attempts to invalidate another pubkeys coordinate", "returns 403 when a non-admin purges by slug", and "returns 200 and purges only the album and listing entries when the owner invalidates their own coordinate".
+- **Finding**: **Partial** (replay as in section 3.3).
 
 ---
 
-## 4. HTTP Security Headers Specification
+## 4. HTTP Security Headers
 
-Every response emitted by the Cloudflare Pages Astro SSR middleware (`src/middleware.ts`) includes the following production-grade headers:
+### 4.1 Where the headers come from
+
+- `SECURITY_HEADERS` in `src/lib/security/headers.ts` is applied by `onRequest` in `src/middleware.ts`. A header is set only when the response does not already have it, so a route can override one.
+- `src/middleware.ts` sets `Cache-Control` on cacheable responses only when the route has not set one, using `DEFAULT_CACHE_CONFIG` from `src/lib/cache/edge-cache.ts`. Admin and `/api/admin` responses get `private, no-cache, no-store, must-revalidate`.
+- `isCacheableRoute` in `src/lib/security/headers.ts` excludes `/admin`, `/api/admin`, `/api/cache`, and `/events/create`. Only GET requests are cached.
+- Tests: `tests/security/security-headers.test.ts` covers HSTS, COOP, `X-Frame-Options`, `nosniff`, the referrer policy, and the cacheable routes. `tests/cache/edge-cache.test.ts` covers the cache layer.
+
+### 4.2 Current headers (quoted from `SECURITY_HEADERS`)
 
 ```http
-Content-Security-Policy: default-src 'self' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https:; frame-ancestors 'none';
+Content-Security-Policy: default-src 'self' https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https:; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https:; style-src-elem 'self' 'unsafe-inline' https:;
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
+X-XSS-Protection: 1; mode=block
 Referrer-Policy: strict-origin-when-cross-origin
 Permissions-Policy: camera=(), microphone=(), geolocation=()
+Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+Cross-Origin-Opener-Policy: same-origin-allow-popups
 Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300
 ```
 
+The `Cache-Control` value is the default for cacheable routes. Admin responses use the `private` value in section 4.1.
+
+### 4.3 Content Security Policy in detail
+
+The policy has two sources.
+
+1. **Fallback policy** (`SECURITY_HEADERS['Content-Security-Policy']`). `script-src` is exactly `'self'`. It has no `'unsafe-inline'`, no `'unsafe-eval'` and no `https:`. The test "allows only self-hosted scripts in the fallback policy" asserts this.
+2. **Astro policy** (`experimental.csp` in `astro.config.mjs`, built from `ASTRO_CSP_DIRECTIVES`). It sets `algorithm: 'SHA-256'`, `scriptDirective.resources: ["'self'"]` with `strictDynamic: false`, so Astro adds a hash for each generated inline script, and `styleDirective.resources: ["'self'", "'unsafe-inline'", 'https:']`.
+
+Astro decides which policy reaches the browser for each HTML response. This revision did not run a build or inspect a deployed response, so it does not confirm the exact header with hashes. The fallback header in section 4.2 is the policy the middleware sets when Astro does not set one.
+
+`STYLE_SRC_ELEM_DIRECTIVE` exists because Radix dialogs insert `<style>` elements at runtime. Astro's style hashes would otherwise make browsers ignore `'unsafe-inline'` for those elements. The test "keeps Radix style elements allowed without weakening script-src" checks that `style-src-elem` allows them without changing `script-src`.
+
+### 4.4 Weak directives that remain
+
+- `'unsafe-inline'` in `style-src` and `style-src-elem`, both in the fallback policy and in the Astro style directive. Inline styles are allowed.
+- `https:` as a source in `default-src`, `img-src`, `connect-src`, `font-src`, `style-src` and `style-src-elem`. Any HTTPS origin may be loaded for images, fonts, styles and connections. The relay and Blossom connections need broad `wss:` and `https:` access, so the policy is wide by design.
+- `default-src` is not `'none'`. Directives that have no entry of their own, such as `object-src`, fall back to `'self' https:`. No `object-src 'none'` is set.
+- No `base-uri` directive is set, so a `<base>` element could redirect relative URLs. No `form-action` is set.
+- `script-src` does not include `https:` or `'unsafe-inline'` in either policy, so script injection is limited to the generated hashes and same-origin files.
+
 ---
 
-## 5. Conclusion & Recommendations
+## 5. Open Findings From This Revision
 
-The architecture of `photo.emre.xyz` demonstrates exemplary resilience against traditional and decentralized attack vectors. The zero-database invariant, coupled with cryptographic verification of all state changes, positions this application at the forefront of sovereign, privacy-preserving open-source web systems.
+1. **Admin challenge and cache-purge replay** (sections 3.3 and 3.6). Signed events are accepted repeatedly inside the 120-second window. Fix: store used event IDs or nonces for the window in a shared store, and reject repeats.
+2. **Bunker URI in plain text** (section 3.4.1). `loginWithBunker` and `loginWithNip46Signer` write the bunker URI to `localStorage` without encryption. A bunker URI can carry a `secret` parameter (`Nip46Signer.createFromBunkerInput` in `src/lib/nostr/signer/nip46.ts`). Fix: store it with `EncryptedSecretStorage`, as the NWC connection already is.
+3. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
+4. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
 
-No high or critical vulnerabilities remain unmitigated.
+---
+
+## 6. Conclusion
+
+The core cryptographic checks hold: relay events are verified on a clean copy, the admin signature and its time window are checked, the watermark label is escaped, and the private key and wallet secret are encrypted in browser storage with a non-extractable key. The encryption protects stored values against tampering and against inspection of the storage contents. It does not protect against script that runs on the page, against someone with access to the browser profile, or against memory inspection.
+
+The open findings in section 5 are real and not yet fixed. This report no longer states that no high or critical issues remain.
