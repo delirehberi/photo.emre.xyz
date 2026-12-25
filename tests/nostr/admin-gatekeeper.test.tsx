@@ -86,6 +86,7 @@ beforeEach(() => {
     logout: vi.fn(),
     loginReadOnly: vi.fn(),
     loginWithBunker: vi.fn(),
+    loginWithNip46Signer: vi.fn(),
     loginWithNip07: vi.fn(),
     loginWithPrivateKey: vi.fn(),
   };

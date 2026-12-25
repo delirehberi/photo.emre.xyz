@@ -6,7 +6,13 @@
  * direct private key (nsec), and read-only (npub) observer mode.
  */
 
-import { useState, useEffect, useCallback, type SyntheticEvent } from 'react';
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  type SyntheticEvent,
+} from 'react';
 import {
   Dialog,
   DialogContent,
@@ -31,6 +37,10 @@ import {
 import { useAuth } from '@/lib/nostr/auth/context';
 import { useI18n } from '@/lib/i18n/context';
 import { Nip07Signer, Nip46Signer } from '@/lib/nostr/signer';
+import {
+  Nip46PairingError,
+  NIP46_PAIRING_TIMEOUT_MS,
+} from '@/lib/nostr/signer/nip46';
 import { generateNostrKeypair, type NostrKeypair } from '@/lib/nostr/keys';
 import { generateQrSvg } from '@/lib/media/qr';
 import { KeypairRevealModal } from './KeypairRevealModal';
@@ -51,6 +61,7 @@ export function AuthModal({
   const {
     loginWithNip07,
     loginWithBunker,
+    loginWithNip46Signer,
     loginWithPrivateKey,
     loginReadOnly,
   } = useAuth();
@@ -69,6 +80,15 @@ export function AuthModal({
   const [pairingUri, setPairingUri] = useState<string | null>(null);
   const [pairingQrSvg, setPairingQrSvg] = useState<string | null>(null);
   const [copiedPairingUri, setCopiedPairingUri] = useState(false);
+  const [pairingStatus, setPairingStatus] = useState<
+    'idle' | 'waiting' | 'timeout' | 'error'
+  >('idle');
+  const pairingAbortRef = useRef<AbortController | null>(null);
+
+  const cancelPairing = useCallback(() => {
+    pairingAbortRef.current?.abort();
+    pairingAbortRef.current = null;
+  }, []);
 
   // Key generator modal state
   const [generatedKeypair, setGeneratedKeypair] = useState<NostrKeypair | null>(
@@ -82,9 +102,28 @@ export function AuthModal({
     }
   }, [open]);
 
-  // Generate QR code pairing session when user opens the QR tab
+  // Subscribe for the bunker response before showing the QR code.
   const setupQrPairing = useCallback(async () => {
+    cancelPairing();
+    const abort = new AbortController();
+    pairingAbortRef.current = abort;
+
+    setPairingStatus('waiting');
+    setPairingUri(null);
+    setPairingQrSvg(null);
+    setCopiedPairingUri(false);
+    setErrorMessage(null);
+
     const session = Nip46Signer.createPairingSession();
+    const pairingPromise = Nip46Signer.completePairingSession(session, {
+      signal: abort.signal,
+      timeoutMs: NIP46_PAIRING_TIMEOUT_MS,
+    });
+
+    if (abort.signal.aborted) {
+      return;
+    }
+
     setPairingUri(session.uri);
     try {
       const svg = await generateQrSvg(session.uri, {
@@ -92,17 +131,70 @@ export function AuthModal({
         darkColor: '#18181b',
         lightColor: '#ffffff',
       });
-      setPairingQrSvg(svg);
+      if (!abort.signal.aborted) {
+        setPairingQrSvg(svg);
+      }
     } catch {
       // Fall back without QR
     }
-  }, []);
+
+    try {
+      const pairedSigner = await pairingPromise;
+      if (abort.signal.aborted) {
+        pairedSigner.close();
+        return;
+      }
+      try {
+        await loginWithNip46Signer(pairedSigner);
+      } catch (loginErr) {
+        pairedSigner.close();
+        throw loginErr;
+      }
+      setPairingStatus('idle');
+      onOpenChange(false);
+      onSuccess?.();
+    } catch (err: unknown) {
+      if (abort.signal.aborted) {
+        return;
+      }
+      if (err instanceof Nip46PairingError && err.code === 'cancelled') {
+        return;
+      }
+      if (err instanceof Nip46PairingError && err.code === 'timeout') {
+        setPairingStatus('timeout');
+        setErrorMessage(
+          locale === 'en'
+            ? 'Pairing timed out. Generate a new QR code and try again.'
+            : 'Eşleşme zaman aşımına uğradı. Yeni bir QR kod oluşturup tekrar deneyin.',
+        );
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      setPairingStatus('error');
+      setErrorMessage(
+        err instanceof Nip46PairingError && err.code === 'wrong_secret'
+          ? locale === 'en'
+            ? 'The bunker returned a pairing secret that did not match. Try again.'
+            : 'Bunker eşleşme anahtarı uyuşmadı. Lütfen tekrar deneyin.'
+          : msg,
+      );
+    }
+  }, [cancelPairing, locale, loginWithNip46Signer, onOpenChange, onSuccess]);
 
   useEffect(() => {
-    if (bunkerMode === 'qr' && !pairingUri) {
-      setupQrPairing();
+    if (!open || tab !== 'bunker' || bunkerMode !== 'qr') {
+      cancelPairing();
+      setPairingStatus('idle');
+      setPairingUri(null);
+      setPairingQrSvg(null);
+      return;
     }
-  }, [bunkerMode, pairingUri, setupQrPairing]);
+
+    void setupQrPairing();
+    return () => {
+      cancelPairing();
+    };
+  }, [open, tab, bunkerMode, setupQrPairing, cancelPairing]);
 
   const handleExtensionLogin = async () => {
     setLoading(true);
@@ -200,7 +292,15 @@ export function AuthModal({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            cancelPairing();
+          }
+          onOpenChange(nextOpen);
+        }}
+      >
         <DialogContent className="max-w-md border-zinc-200 bg-white p-6 text-zinc-900 shadow-2xl sm:rounded-2xl">
           <DialogHeader className="space-y-1.5 text-left">
             <DialogTitle className="text-lg font-bold text-zinc-950 flex items-center gap-2">
@@ -291,7 +391,10 @@ export function AuthModal({
                   variant={bunkerMode === 'input' ? 'secondary' : 'ghost'}
                   size="sm"
                   className="h-7 text-[11px]"
-                  onClick={() => setBunkerMode('input')}
+                  onClick={() => {
+                    cancelPairing();
+                    setBunkerMode('input');
+                  }}
                 >
                   {t.auth.bunkerModeInput}
                 </Button>
@@ -344,37 +447,86 @@ export function AuthModal({
               ) : (
                 <div className="space-y-3 text-center">
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 flex flex-col items-center justify-center">
-                    {pairingQrSvg ? (
+                    {pairingQrSvg &&
+                    (pairingStatus === 'waiting' ||
+                      pairingStatus === 'idle') ? (
                       <div
                         className="rounded-xl bg-white p-3 border border-zinc-200 shadow-xs"
                         dangerouslySetInnerHTML={{ __html: pairingQrSvg }}
                       />
-                    ) : (
+                    ) : pairingStatus === 'waiting' ||
+                      pairingStatus === 'idle' ? (
                       <div className="flex h-48 w-48 items-center justify-center text-xs text-zinc-500">
                         <Loader2 className="h-6 w-6 animate-spin text-amber-600" />
                       </div>
+                    ) : (
+                      <div className="flex h-48 w-48 items-center justify-center px-4 text-xs text-zinc-600">
+                        {pairingStatus === 'timeout'
+                          ? locale === 'en'
+                            ? 'Pairing timed out'
+                            : 'Eşleşme zaman aşımına uğradı'
+                          : locale === 'en'
+                            ? 'Pairing did not complete'
+                            : 'Eşleşme tamamlanamadı'}
+                      </div>
                     )}
                     <p className="mt-3 text-xs text-zinc-600 font-medium">
-                      {t.auth.bunkerScanNotice}
+                      {pairingStatus === 'waiting' || pairingStatus === 'idle'
+                        ? locale === 'en'
+                          ? 'Waiting for the bunker app to scan this QR code…'
+                          : 'Bunker uygulamasının bu QR kodu taraması bekleniyor…'
+                        : t.auth.bunkerScanNotice}
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full gap-1.5 text-xs border-zinc-200 text-zinc-800 hover:bg-zinc-100"
-                    onClick={handleCopyPairingUri}
-                    disabled={!pairingUri}
-                  >
-                    {copiedPairingUri ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    {copiedPairingUri
-                      ? t.auth.copiedPairingUri
-                      : t.auth.copyPairingUri}
-                  </Button>
+                  {pairingStatus === 'waiting' || pairingStatus === 'idle' ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full gap-1.5 text-xs border-zinc-200 text-zinc-800 hover:bg-zinc-100"
+                        onClick={handleCopyPairingUri}
+                        disabled={!pairingUri}
+                      >
+                        {copiedPairingUri ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {copiedPairingUri
+                          ? t.auth.copiedPairingUri
+                          : t.auth.copyPairingUri}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="w-full text-xs text-zinc-600"
+                        onClick={() => {
+                          cancelPairing();
+                          setBunkerMode('input');
+                        }}
+                      >
+                        {locale === 'en'
+                          ? 'Cancel pairing'
+                          : 'Eşleşmeyi iptal et'}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      className="w-full gap-1.5 text-xs shadow-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white"
+                      onClick={() => {
+                        void setupQrPairing();
+                      }}
+                    >
+                      {locale === 'en'
+                        ? 'Retry pairing'
+                        : 'Eşleşmeyi yeniden dene'}
+                    </Button>
+                  )}
                 </div>
               )}
             </TabsContent>
