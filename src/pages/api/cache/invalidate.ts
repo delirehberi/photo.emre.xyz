@@ -19,7 +19,8 @@
  *                        the shared listing pages derived from it.
  *   slug?: string        Bare album identifier. Admin only.
  *   paths?: string[]     Explicit paths such as "/album/<id>". Admin only.
- *   hashes?: string[]    Accepted for compatibility; not used by this endpoint.
+ *   hashes?: string[]    SHA-256 photo hashes (64 hex characters). Purges the album
+ *                        pages rendered for those photos. Requires coordinate or slug.
  *   authEvent?: object   The signed NIP-98 event, when not sent as a header.
  *
  * Authorization (checked after authentication):
@@ -40,6 +41,7 @@ import { ADMIN_CHALLENGE_TIMEOUT_SECONDS } from '../../../lib/nostr/config';
 import {
   getSharedEdgeCache,
   normalizeCacheKey,
+  PHOTO_HASH_PATTERN,
 } from '../../../lib/cache/edge-cache';
 import type { NostrEvent } from '../../../lib/nostr/types';
 
@@ -187,6 +189,29 @@ export const POST: APIRoute = async ({ request }) => {
   ) {
     return jsonResponse({ error: 'paths must be an array of strings' }, 400);
   }
+  if (
+    isProvided(body.hashes) &&
+    (!Array.isArray(body.hashes) ||
+      !body.hashes.every(
+        (hash) => typeof hash === 'string' && PHOTO_HASH_PATTERN.test(hash),
+      ))
+  ) {
+    return jsonResponse(
+      { error: 'hashes must be an array of SHA-256 hex strings' },
+      400,
+    );
+  }
+  if (
+    Array.isArray(body.hashes) &&
+    body.hashes.length > 0 &&
+    !body.coordinate &&
+    !body.slug
+  ) {
+    return jsonResponse(
+      { error: 'hashes require a coordinate or slug of the album' },
+      400,
+    );
+  }
 
   // 5. Authorization: admin may purge anything; other signers only their own album.
   const callerIsAdmin = isAdmin(authEvent.pubkey);
@@ -228,6 +253,16 @@ export const POST: APIRoute = async ({ request }) => {
       origin,
     );
     purged.push(...coordPurged);
+
+    if (Array.isArray(body.hashes) && body.hashes.length > 0) {
+      const photoHashes = body.hashes.map((hash) => hash.toLowerCase());
+      const photoPurged = await edgeCache.invalidatePhotos(
+        targetCoordinate,
+        photoHashes,
+        origin,
+      );
+      purged.push(...photoPurged);
+    }
   }
 
   // Invalidate specific paths (admin only, enforced above)

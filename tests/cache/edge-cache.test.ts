@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   EdgeCacheManager,
   normalizeCacheKey,
   buildEdgeCacheHeaders,
   DEFAULT_CACHE_CONFIG,
 } from '../../src/lib/cache/edge-cache';
+import { encodeAlbumNaddr } from '../../src/lib/nostr/identifiers';
 
 describe('EdgeCacheManager & Cache Helpers', () => {
   let cacheManager: EdgeCacheManager;
@@ -262,6 +263,135 @@ describe('EdgeCacheManager & Cache Helpers', () => {
       expect(
         await smallCache.match('https://photo.emre.xyz/page-4'),
       ).not.toBeNull(); // retained!
+    });
+  });
+
+  describe('album change invalidation', () => {
+    const ORG_PUBKEY =
+      '46f3c7bb33cc3019049b76dc89dbb96e34c247bdda68b6ad8632682793ff8a1a';
+    const OTHER_PUBKEY =
+      '1111111111111111111111111111111111111111111111111111111111111111';
+    const DTAG = 'berlin-summit';
+    const COORDINATE = `31922:${ORG_PUBKEY}:${DTAG}`;
+    const ORIGIN = 'https://photo.emre.xyz';
+    const PHOTO_HASH = 'a'.repeat(64);
+    const OTHER_PHOTO_HASH = 'b'.repeat(64);
+
+    const albumUrls = () => {
+      const naddr = encodeAlbumNaddr({ pubkey: ORG_PUBKEY, dTag: DTAG });
+      return [
+        `${ORIGIN}/album/${DTAG}`,
+        `${ORIGIN}/en/album/${DTAG}`,
+        `${ORIGIN}/album/${COORDINATE}`,
+        `${ORIGIN}/en/album/${COORDINATE}`,
+        `${ORIGIN}/album/${naddr}`,
+        `${ORIGIN}/en/album/${naddr}`,
+      ];
+    };
+
+    const listUrls = () => [
+      `${ORIGIN}/`,
+      `${ORIGIN}/en`,
+      `${ORIGIN}/events`,
+      `${ORIGIN}/en/events`,
+      `${ORIGIN}/stats`,
+      `${ORIGIN}/api/stats`,
+      `${ORIGIN}/sitemap.xml`,
+    ];
+
+    const orgUrls = (pubkey: string) => [
+      `${ORIGIN}/org/${pubkey}`,
+      `${ORIGIN}/en/org/${pubkey}`,
+    ];
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('purges the album, its org page and every listing in both locales', async () => {
+      const urls = [...albumUrls(), ...orgUrls(ORG_PUBKEY), ...listUrls()];
+      const unrelatedUrl = `${ORIGIN}/org/${OTHER_PUBKEY}`;
+      for (const url of [...urls, unrelatedUrl]) {
+        await cacheManager.put(url, new Response('cached', { status: 200 }));
+      }
+
+      await cacheManager.invalidateCoordinate(COORDINATE, ORIGIN);
+
+      for (const url of urls) {
+        expect(await cacheManager.match(url), url).toBeNull();
+      }
+      expect(await cacheManager.match(unrelatedUrl)).not.toBeNull();
+    });
+
+    it('purges album pages for the slug form of the album', async () => {
+      const slugUrl = `${ORIGIN}/en/album/${DTAG}`;
+      await cacheManager.put(slugUrl, new Response('cached', { status: 200 }));
+
+      await cacheManager.invalidateCoordinate(DTAG, ORIGIN);
+
+      expect(await cacheManager.match(slugUrl)).toBeNull();
+    });
+
+    it('purges only the album pages rendered for the given photo hashes', async () => {
+      const photoUrl = `${ORIGIN}/album/${DTAG}?photo=${PHOTO_HASH}`;
+      const localizedPhotoUrl = `${ORIGIN}/en/album/${DTAG}?photo=${PHOTO_HASH}`;
+      const otherPhotoUrl = `${ORIGIN}/album/${DTAG}?photo=${OTHER_PHOTO_HASH}`;
+      for (const url of [photoUrl, localizedPhotoUrl, otherPhotoUrl]) {
+        await cacheManager.put(url, new Response('cached', { status: 200 }));
+      }
+
+      const purged = await cacheManager.invalidatePhotos(
+        COORDINATE,
+        [PHOTO_HASH],
+        ORIGIN,
+      );
+
+      expect(purged).toContain(photoUrl);
+      expect(purged).toContain(localizedPhotoUrl);
+      expect(await cacheManager.match(photoUrl)).toBeNull();
+      expect(await cacheManager.match(localizedPhotoUrl)).toBeNull();
+      expect(await cacheManager.match(otherPhotoUrl)).not.toBeNull();
+    });
+
+    it('hands the cache write to waitUntil and returns before it settles', async () => {
+      let writeSettled = false;
+      vi.spyOn(cacheManager, 'put').mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        writeSettled = true;
+      });
+      const waitUntil = vi.fn();
+
+      cacheManager.putInBackground(
+        `${ORIGIN}/events`,
+        new Response('Events', { status: 200 }),
+        {},
+        { waitUntil },
+      );
+
+      expect(writeSettled).toBe(false);
+      expect(waitUntil).toHaveBeenCalledTimes(1);
+      await waitUntil.mock.calls[0][0];
+      expect(writeSettled).toBe(true);
+    });
+
+    it('logs a failed background cache write instead of rejecting', async () => {
+      const failure = new Error('cache unavailable');
+      vi.spyOn(cacheManager, 'put').mockRejectedValue(failure);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const waitUntil = vi.fn();
+
+      cacheManager.putInBackground(
+        `${ORIGIN}/events`,
+        new Response('Events', { status: 200 }),
+        {},
+        { waitUntil },
+      );
+
+      await expect(waitUntil.mock.calls[0][0]).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('background cache write failed'),
+        failure,
+      );
     });
   });
 });
