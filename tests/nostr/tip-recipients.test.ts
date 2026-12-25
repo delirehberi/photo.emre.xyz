@@ -67,6 +67,20 @@ describe('getTipRecipients', () => {
     ]);
   });
 
+  it('falls back to a bech32 LNURL and ignores any other lud06', () => {
+    const lnurl = 'LNURL1DP68GURN8GHJ7EM9W3SKCCNE9E3K7MF09EMK2MRV944KU';
+    const withLud06 = (lud06: string) => ({
+      [UPLOADER]: { ...profile(UPLOADER, 'Emre'), lud06 },
+    });
+
+    const [valid] = getTipRecipients(photo(), withLud06(lnurl)) ?? [];
+    const [plain] =
+      getTipRecipients(photo(), withLud06('https://evil.test/pay')) ?? [];
+
+    expect(valid.lightningAddress).toBe(lnurl);
+    expect(plain.lightningAddress).toBeNull();
+  });
+
   it('turns relative weights into fractions', () => {
     const recipients = getTipRecipients(
       photo(shares([ana(80), ada])),

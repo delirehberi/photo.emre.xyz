@@ -3,9 +3,18 @@
  * photo.emre.xyz
  */
 
+import { bech32 } from '@scure/base';
 import { DEFAULT_RELAYS } from '../nostr/config';
 import type { EventTemplate } from '../nostr/types';
 import type { MonetizedAction } from './types';
+
+export const LNURL_MAX_LENGTH = 2000;
+
+/** Encodes an URL as a bech32 `lnurl1…` value (LUD-01). */
+function encodeLnurl(url: string): string {
+  const words = bech32.toWords(new TextEncoder().encode(url));
+  return bech32.encode('lnurl', words, LNURL_MAX_LENGTH);
+}
 
 /** Optional references linking a zap to one photo. */
 export interface ZapPhotoTarget {
@@ -21,6 +30,7 @@ export interface ZapRequestTemplateParams extends ZapPhotoTarget {
   amountSats: number;
   action: MonetizedAction;
   recipientPubkey: string;
+  /** The recipient's LNURL-pay URL; tagged bech32-encoded, as NIP-57 asks */
   lnurlEndpoint: string;
   memo?: string;
   relays?: readonly string[] | string[];
@@ -63,7 +73,7 @@ export function createZapRequestTemplate(
     tags: [
       ['relays', ...relays],
       ['amount', amountMillisats.toString()],
-      ['lnurl', lnurlEndpoint],
+      ['lnurl', encodeLnurl(lnurlEndpoint)],
       ['p', recipientPubkey],
       ['action', action],
       ...photoTags(params),

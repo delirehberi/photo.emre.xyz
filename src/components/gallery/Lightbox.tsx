@@ -13,6 +13,8 @@ import {
 import { PhotoDeleteDialog } from './PhotoDeleteDialog';
 import { LightboxThumbnails } from './LightboxThumbnails';
 import { PhotoByline } from './PhotoByline';
+import { useSwipe } from './useSwipe';
+import { useTipRuns } from '@/components/lightning/useTipRuns';
 import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
   ChevronLeft,
@@ -57,10 +59,10 @@ export function Lightbox({
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isExifOpen, setIsExifOpen] = useState(defaultExifOpen);
   const [copiedHash, setCopiedHash] = useState(false);
-  const [touchStart, setTouchStart] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const tipRuns = useTipRuns();
 
   // Sync index when activePhoto changes
   useEffect(() => {
@@ -151,24 +153,7 @@ export function Lightbox({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, handlePrevious, handleNext, deleteOpen]);
 
-  // Touch swipe support for mobile
-  const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStart(e.targetTouches[0].clientX);
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStart === null) return;
-    const touchEnd = e.changedTouches[0].clientX;
-    const diff = touchStart - touchEnd;
-
-    // Minimum swipe threshold 50px
-    if (diff > 50) {
-      handleNext();
-    } else if (diff < -50) {
-      handlePrevious();
-    }
-    setTouchStart(null);
-  };
+  const swipe = useSwipe(handleNext, handlePrevious);
 
   const handleCopyHash = () => {
     if (!currentPhoto) return;
@@ -224,8 +209,7 @@ export function Lightbox({
         {/* Fullscreen Content */}
         <DialogPrimitive.Content
           className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden outline-none"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
+          {...swipe}
         >
           {/* Top Control Bar */}
           <div className="relative z-30 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/70 px-4 py-3 backdrop-blur-md">
@@ -319,7 +303,7 @@ export function Lightbox({
             )}
 
             {/* Display Image Container */}
-            <div className="relative max-h-full max-w-full flex items-center justify-center">
+            <div className="relative flex h-full w-full items-center justify-center">
               <img
                 key={currentPhoto.sha256}
                 src={currentPhoto.url}
@@ -328,7 +312,7 @@ export function Lightbox({
                   currentPhoto.summary ||
                   'Enlarged photo view'
                 }
-                className="max-h-[72vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
+                className="max-h-full max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
               />
             </div>
 
@@ -546,7 +530,11 @@ export function Lightbox({
             )}
           </div>
 
-          <PhotoByline photo={currentPhoto} profiles={profiles} />
+          <PhotoByline
+            photo={currentPhoto}
+            profiles={profiles}
+            tip={{ runs: tipRuns, organizerPubkey }}
+          />
 
           <LightboxThumbnails
             photos={photos}
