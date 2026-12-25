@@ -1,7 +1,11 @@
 ---
 import AlbumAstro from '../../album/[...id].astro';
+import { loadAlbumPage } from '../../album/_load-album-page';
 
 export const prerender = false;
+
+const page = await loadAlbumPage(Astro.url, Astro.params.id);
+Astro.response.headers.set('Cache-Control', page.cacheControl);
 ---
 
-<AlbumAstro />
+<AlbumAstro page={page} />

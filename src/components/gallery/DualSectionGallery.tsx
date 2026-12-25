@@ -12,13 +12,13 @@ import {
   queryVisibleAlbumPhotoEvents,
 } from '@/lib/nostr/deletion';
 import type { DeleteOwnPhotoResult } from '@/lib/nostr/delete-own-photo';
-import { parseProfileEvent } from '@/lib/nostr/schemas/profile';
 import { partitionPhotos } from '@/lib/nostr/partition';
-import type {
-  EventAlbum,
-  PhotoMetadata,
-  OrganizationProfile,
-} from '@/lib/nostr/types';
+import type { EventAlbum, PhotoMetadata } from '@/lib/nostr/types';
+import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
+import { usePhotoProfiles } from './usePhotoProfiles';
+import { usePhotoDeepLink } from './usePhotoDeepLink';
+import { PhotoCopyChooser } from './PhotoCopyChooser';
+import type { PhotoLink } from '@/lib/nostr/photo-link';
 import type { Locale } from '@/lib/i18n/dictionary';
 import { MasonryGrid } from './MasonryGrid';
 import { Lightbox } from './Lightbox';
@@ -54,8 +54,9 @@ export interface DualSectionGalleryProps {
   album?: EventAlbum | null;
   officialPhotos?: PhotoMetadata[];
   communityPhotos?: PhotoMetadata[];
-  organizerProfile?: OrganizationProfile | null;
-  initialPhotoHash?: string | null;
+  /** Profiles the server loaded for the organizer and photo recipients. */
+  initialProfiles?: ProfilesByPubkey;
+  initialPhotoLink?: PhotoLink | null;
   initialLocale?: Locale;
   initialLoading?: boolean;
   targetId?: string;
@@ -65,8 +66,8 @@ function DualSectionGalleryContent({
   album: initialAlbum,
   officialPhotos: initialOfficial = [],
   communityPhotos: initialCommunity = [],
-  organizerProfile: initialOrganizer,
-  initialPhotoHash,
+  initialProfiles,
+  initialPhotoLink = null,
   initialLoading = false,
   targetId,
 }: DualSectionGalleryProps) {
@@ -77,8 +78,6 @@ function DualSectionGalleryContent({
   const [currentAlbum, setCurrentAlbum] = useState<EventAlbum | null>(
     initialAlbum || null,
   );
-  const [organizerProfile, setOrganizerProfile] =
-    useState<OrganizationProfile | null>(initialOrganizer || null);
   const [official, setOfficial] = useState<PhotoMetadata[]>(initialOfficial);
   const [community, setCommunity] = useState<PhotoMetadata[]>(initialCommunity);
   const [notFound, setNotFound] = useState(false);
@@ -214,24 +213,6 @@ function DualSectionGalleryContent({
       setOfficial(partitioned.official);
       setCommunity(partitioned.community);
 
-      // Fetch Kind 0 Organizer Profile
-      const profileEv = await pool.queryOne(
-        targetRelays,
-        {
-          kinds: [NOSTR_KINDS.METADATA],
-          authors: [parsedAlbum.pubkey],
-        },
-        { timeoutMs: 3000 },
-      );
-
-      if (profileEv) {
-        try {
-          setOrganizerProfile(parseProfileEvent(profileEv));
-        } catch {
-          // Discard invalid profile
-        }
-      }
-
       setLoading(false);
     } catch (err) {
       console.warn('Client-side relay query error:', err);
@@ -289,29 +270,24 @@ function DualSectionGalleryContent({
     return [...official, ...community];
   }, [official, community]);
 
-  // Deep-link resolution: check URL query parameter ?photo=<hash> on mount
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const hashToFind =
-      initialPhotoHash ||
-      new URLSearchParams(window.location.search).get('photo');
-
-    if (hashToFind && allPhotos.length > 0) {
-      const match = allPhotos.find(
-        (p) => p.sha256.toLowerCase() === hashToFind.toLowerCase(),
-      );
-      if (match) {
-        setActivePhoto(match);
-        setLightboxOpen(true);
-      }
-    }
-  }, [initialPhotoHash, allPhotos]);
+  const profiles = usePhotoProfiles({
+    album: loading ? null : currentAlbum,
+    photos: allPhotos,
+    initialProfiles,
+    targetId,
+  });
 
   const handlePhotoClick = useCallback((photo: PhotoMetadata) => {
     setActivePhoto(photo);
     setLightboxOpen(true);
   }, []);
+
+  const linkedCopies = usePhotoDeepLink({
+    photos: allPhotos,
+    link: initialPhotoLink,
+    viewerOpen: lightboxOpen,
+    onOpen: handlePhotoClick,
+  });
 
   // Callback when new photos are uploaded via UploadDrawer
   const applyPhotoDeletion = useCallback(
@@ -516,6 +492,7 @@ function DualSectionGalleryContent({
     );
   }
 
+  const organizerProfile = profiles[currentAlbum.pubkey.toLowerCase()];
   const formattedStartDate = currentAlbum.startDate
     ? formatEventDateTime(currentAlbum.startDate, locale, currentAlbum.endDate)
     : '';
@@ -712,6 +689,12 @@ function DualSectionGalleryContent({
         </div>
       </div>
 
+      <PhotoCopyChooser
+        copies={linkedCopies}
+        profiles={profiles}
+        onChoose={handlePhotoClick}
+      />
+
       {/* Dual Section Tabs: Official Gallery vs Community Submissions */}
       <Tabs
         value={activeTab}
@@ -798,6 +781,7 @@ function DualSectionGalleryContent({
       {/* Lightbox Modal */}
       <Lightbox
         photos={allPhotos}
+        profiles={profiles}
         activePhoto={activePhoto}
         open={lightboxOpen}
         onOpenChange={setLightboxOpen}

@@ -13,6 +13,7 @@ import {
   getSharedEdgeCache,
   DEFAULT_CACHE_CONFIG,
 } from './lib/cache/edge-cache';
+import { isCacheableQuery } from './lib/cache/photo-variants';
 import {
   SECURITY_HEADERS,
   normalizePath,
@@ -24,7 +25,8 @@ export { SECURITY_HEADERS, normalizePath, isCacheableRoute };
 export const onRequest = defineMiddleware(async (context, next) => {
   const { request, url } = context;
   const edgeCache = getSharedEdgeCache();
-  const cacheable = isCacheableRoute(url.pathname, request.method);
+  const cacheable =
+    isCacheableRoute(url.pathname, request.method) && isCacheableQuery(url);
 
   // 1. Check Edge Cache for cacheable GET requests
   if (cacheable) {

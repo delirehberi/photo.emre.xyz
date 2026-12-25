@@ -480,9 +480,43 @@ export const enDictionary: Dictionary = {
     uploadServerFailed:
       'Photos could not be uploaded to the Blossom server. Check your permissions or select another server from the menu.',
   },
+  tipShares: {
+    question: 'Who took these photos?',
+    uploader: 'I did',
+    other: 'Someone else',
+    batchNotice:
+      'One upload has one set of shares. Upload photos by different photographers in separate batches.',
+    npubAdvice:
+      'An npub is recommended: the photographer can change their Lightning address later.',
+    lightningWarning:
+      'A Lightning address is published with the photos for everyone to see and cannot be edited later.',
+    photographerLabel: 'Photographer',
+    recipientLabel: 'Recipient {row}',
+    recipientPlaceholder: 'npub1... or name@wallet.com',
+    nameLabel: 'Name',
+    percentLabel: 'Share (%)',
+    addRecipient: 'Add recipient',
+    addMyself: 'Add me',
+    removeRecipient: 'Remove recipient {row}',
+    total: 'Total: {total}%',
+    errors: {
+      recipientCount: 'Add between 1 and 3 recipients.',
+      recipient: 'Recipient {row}: enter a valid npub or Lightning address.',
+      name: 'Recipient {row}: a Lightning address also needs a name.',
+      percent: 'Recipient {row}: the share must be a whole number above 0.',
+      total: 'The shares must add up to 100%.',
+      duplicate: 'The same recipient is listed twice.',
+      noLightning:
+        'Recipient {row}: no Lightning address was found on this Nostr profile.',
+      unreachable:
+        'Recipient {row}: the Lightning address did not answer, so it cannot be paid.',
+    },
+  },
   lightbox: {
     of: 'of',
     communityBadge: 'Community Contribution',
+    photoBy: 'Photo by {name}',
+    uploadedBy: 'Uploaded by {name}',
     exifInfo: 'EXIF Info',
     downloadWatermarked: 'Download',
     downloadFullRes: 'Download',

@@ -11,6 +11,14 @@ import {
   type DeleteOwnPhotoResult,
 } from '@/lib/nostr/delete-own-photo';
 import { PhotoDeleteDialog } from './PhotoDeleteDialog';
+import { LightboxThumbnails } from './LightboxThumbnails';
+import { PhotoByline } from './PhotoByline';
+import { useSwipe } from './useSwipe';
+import { useViewerPhotoUrl } from './useViewerPhotoUrl';
+import { PhotoShareButton } from './PhotoShareButton';
+import { photoKey } from '@/lib/nostr/photo-link';
+import { useTipRuns } from '@/components/lightning/useTipRuns';
+import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,12 +31,12 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { getThumbnailUrl } from '@/lib/media';
 import { DEFAULT_BLOSSOM_SERVER } from '@/lib/blossom/config';
 
 export interface LightboxProps {
   photos: PhotoMetadata[];
+  /** Kind 0 profiles of uploaders and share recipients. */
+  profiles?: ProfilesByPubkey;
   activePhoto: PhotoMetadata | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -40,6 +48,7 @@ export interface LightboxProps {
 
 export function Lightbox({
   photos,
+  profiles = {},
   activePhoto,
   open,
   onOpenChange,
@@ -53,17 +62,16 @@ export function Lightbox({
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isExifOpen, setIsExifOpen] = useState(defaultExifOpen);
   const [copiedHash, setCopiedHash] = useState(false);
-  const [touchStart, setTouchStart] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const tipRuns = useTipRuns();
 
   // Sync index when activePhoto changes
   useEffect(() => {
     if (activePhoto && photos.length > 0) {
-      const idx = photos.findIndex(
-        (p) => p.sha256.toLowerCase() === activePhoto.sha256.toLowerCase(),
-      );
+      const key = photoKey(activePhoto);
+      const idx = photos.findIndex((p) => photoKey(p) === key);
       if (idx !== -1) {
         setCurrentIndex(idx);
       }
@@ -72,48 +80,13 @@ export function Lightbox({
 
   const currentPhoto = photos[currentIndex] || activePhoto;
 
-  // Deep-link synchronization: update ?photo=<sha256> on active photo change
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    if (open && currentPhoto) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.get('photo') !== currentPhoto.sha256) {
-        url.searchParams.set('photo', currentPhoto.sha256);
-        window.history.replaceState({}, '', url.toString());
-      }
-    } else if (!open) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('photo')) {
-        url.searchParams.delete('photo');
-        window.history.replaceState({}, '', url.toString());
-      }
-    }
-  }, [open, currentPhoto]);
-
-  // Handle browser back / forward navigation
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const handlePopState = () => {
-      const url = new URL(window.location.href);
-      const photoParam = url.searchParams.get('photo');
-      if (photoParam) {
-        const foundIndex = photos.findIndex(
-          (p) => p.sha256.toLowerCase() === photoParam.toLowerCase(),
-        );
-        if (foundIndex !== -1) {
-          setCurrentIndex(foundIndex);
-          onOpenChange(true);
-        }
-      } else if (open) {
-        onOpenChange(false);
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [open, photos, onOpenChange]);
+  useViewerPhotoUrl({
+    open,
+    photos,
+    currentPhoto,
+    onSelect: setCurrentIndex,
+    onOpenChange,
+  });
 
   const handlePrevious = useCallback(() => {
     if (photos.length <= 1) return;
@@ -147,24 +120,7 @@ export function Lightbox({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, handlePrevious, handleNext, deleteOpen]);
 
-  // Touch swipe support for mobile
-  const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStart(e.targetTouches[0].clientX);
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStart === null) return;
-    const touchEnd = e.changedTouches[0].clientX;
-    const diff = touchStart - touchEnd;
-
-    // Minimum swipe threshold 50px
-    if (diff > 50) {
-      handleNext();
-    } else if (diff < -50) {
-      handlePrevious();
-    }
-    setTouchStart(null);
-  };
+  const swipe = useSwipe(handleNext, handlePrevious);
 
   const handleCopyHash = () => {
     if (!currentPhoto) return;
@@ -220,8 +176,7 @@ export function Lightbox({
         {/* Fullscreen Content */}
         <DialogPrimitive.Content
           className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden outline-none"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
+          {...swipe}
         >
           {/* Top Control Bar */}
           <div className="relative z-30 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/70 px-4 py-3 backdrop-blur-md">
@@ -286,6 +241,12 @@ export function Lightbox({
                 </Button>
               )}
 
+              <PhotoShareButton
+                key={photoKey(currentPhoto)}
+                photo={currentPhoto}
+                albumTitle={albumTitle}
+              />
+
               <DialogPrimitive.Close asChild>
                 <Button
                   variant="ghost"
@@ -301,7 +262,7 @@ export function Lightbox({
           </div>
 
           {/* Main Visual Canvas with Navigation Chevrons */}
-          <div className="relative flex flex-1 items-center justify-center p-2 sm:p-6 overflow-hidden">
+          <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-6 overflow-hidden">
             {/* Previous Photo Button */}
             {photos.length > 1 && (
               <button
@@ -315,16 +276,16 @@ export function Lightbox({
             )}
 
             {/* Display Image Container */}
-            <div className="relative max-h-full max-w-full flex items-center justify-center">
+            <div className="relative flex h-full w-full items-center justify-center">
               <img
-                key={currentPhoto.sha256}
+                key={photoKey(currentPhoto)}
                 src={currentPhoto.url}
                 alt={
                   currentPhoto.alt ||
                   currentPhoto.summary ||
                   'Enlarged photo view'
                 }
-                className="max-h-[82vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
+                className="max-h-full max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
               />
             </div>
 
@@ -542,34 +503,17 @@ export function Lightbox({
             )}
           </div>
 
-          {/* Bottom Thumbnails Navigation Strip */}
-          {photos.length > 1 && (
-            <div className="relative z-30 flex items-center justify-center gap-2 border-t border-zinc-800/80 bg-zinc-950/70 p-3 backdrop-blur-md overflow-x-auto max-w-full">
-              {photos.map((p, idx) => (
-                <button
-                  key={p.sha256}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  className={cn(
-                    'relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-md border transition-all duration-200 focus:outline-none',
-                    idx === currentIndex
-                      ? 'border-amber-400 ring-2 ring-amber-400/40 scale-105'
-                      : 'border-zinc-800 opacity-60 hover:opacity-100',
-                  )}
-                  aria-label={t.lightbox.jumpToPhoto.replace(
-                    '{index}',
-                    String(idx + 1),
-                  )}
-                >
-                  <img
-                    src={getThumbnailUrl(p.url)}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
+          <PhotoByline
+            photo={currentPhoto}
+            profiles={profiles}
+            tip={{ runs: tipRuns, organizerPubkey }}
+          />
+
+          <LightboxThumbnails
+            photos={photos}
+            currentIndex={currentIndex}
+            onSelect={setCurrentIndex}
+          />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
       <PhotoDeleteDialog

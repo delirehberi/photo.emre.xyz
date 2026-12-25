@@ -107,7 +107,7 @@ export const StandardAlbum: Story = {
     album: mockAlbum,
     officialPhotos: mockOfficialPhotos,
     communityPhotos: mockCommunityPhotos,
-    organizerProfile: mockOrganizer,
+    initialProfiles: { [mockOrganizer.pubkey]: mockOrganizer },
   },
 };
 
@@ -116,7 +116,7 @@ export const OfficialOnly: Story = {
     album: mockAlbum,
     officialPhotos: mockOfficialPhotos,
     communityPhotos: [],
-    organizerProfile: mockOrganizer,
+    initialProfiles: { [mockOrganizer.pubkey]: mockOrganizer },
   },
 };
 
@@ -125,6 +125,6 @@ export const EmptyAlbum: Story = {
     album: mockAlbum,
     officialPhotos: [],
     communityPhotos: [],
-    organizerProfile: mockOrganizer,
+    initialProfiles: { [mockOrganizer.pubkey]: mockOrganizer },
   },
 };

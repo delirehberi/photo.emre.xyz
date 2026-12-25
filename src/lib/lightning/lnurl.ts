@@ -8,11 +8,27 @@
 
 import QRCode from 'qrcode';
 import { bech32 } from '@scure/base';
-import { ADMIN_PUBKEY, DEFAULT_RELAYS } from '../nostr/config';
-import type { EventTemplate, NostrEvent } from '../nostr/types';
+import { isHex32 } from 'nostr-tools/utils';
+import type { NostrEvent } from '../nostr/types';
 import type { NostrSigner } from '../nostr/signer/types';
-import { PLATFORM_LUD16 } from './config';
+import { LIGHTNING_TIMEOUTS } from './config';
+import {
+  assertSendableAmount,
+  requestInvoice,
+  type RequestedInvoice,
+} from './invoice';
+import {
+  LNURL_MAX_LENGTH,
+  createZapRequestTemplate,
+  type ZapPhotoTarget,
+} from './zap-request';
 import type { LNURLPayMetadata, MonetizedAction } from './types';
+
+export {
+  createZapRequestTemplate,
+  type ZapPhotoTarget,
+  type ZapRequestTemplateParams,
+} from './zap-request';
 
 /**
  * Decodes a bech32-encoded LNURL string into its original HTTPS endpoint URL.
@@ -22,7 +38,7 @@ export function decodeLnurl(lnurl: string): string {
   if (clean.toLowerCase().startsWith('lnurl1')) {
     const { words } = bech32.decode(
       clean.toLowerCase() as `${string}1${string}`,
-      2000,
+      LNURL_MAX_LENGTH,
     );
     const bytes = bech32.fromWords(words);
     return new TextDecoder().decode(Uint8Array.from(bytes));
@@ -58,7 +74,7 @@ export function getLnurlPayUrl(addressOrLnurl: string): string {
  * Resolves LNURL-pay metadata from a given LUD-16 address.
  */
 export async function resolveLnurlEndpoint(
-  lud16: string = PLATFORM_LUD16,
+  lud16: string,
 ): Promise<LNURLPayMetadata> {
   const url = getLnurlPayUrl(lud16);
 
@@ -66,6 +82,7 @@ export async function resolveLnurlEndpoint(
     headers: {
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(LIGHTNING_TIMEOUTS.LNURL_REQUEST_MS),
   });
 
   if (!response.ok) {
@@ -111,80 +128,57 @@ export async function resolveLnurlEndpoint(
   };
 }
 
-export interface ZapRequestTemplateParams {
-  amountSats: number;
-  action: MonetizedAction;
-  recipientPubkey: string;
-  lnurlEndpoint: string;
-  memo?: string;
-  relays?: readonly string[] | string[];
-}
-
-/**
- * Crafts an unsigned NIP-57 Zap Request (Kind 9734) EventTemplate.
- * Strictly binds the requested action and amount.
- */
-export function createZapRequestTemplate(
-  params: ZapRequestTemplateParams,
-): EventTemplate {
-  const {
-    amountSats,
-    action,
-    recipientPubkey,
-    lnurlEndpoint,
-    memo = `photo.emre.xyz payment for ${action}`,
-    relays = DEFAULT_RELAYS,
-  } = params;
-
-  const amountMillisats = Math.round(amountSats * 1000);
-
-  return {
-    kind: 9734,
-    created_at: Math.floor(Date.now() / 1000),
-    tags: [
-      ['relays', ...relays],
-      ['amount', amountMillisats.toString()],
-      ['lnurl', lnurlEndpoint],
-      ['p', recipientPubkey],
-      ['action', action],
-    ],
-    content: memo,
-  };
-}
-
-export interface FetchZapInvoiceParams {
-  signer: NostrSigner;
+export interface FetchZapInvoiceParams extends ZapPhotoTarget {
+  /** The user's signer, or a temporary key for a payment without login */
+  signer: Pick<NostrSigner, 'type' | 'signEvent'>;
   amountSats: number;
   action: MonetizedAction | string;
-  recipientLud16?: string;
-  recipientPubkey?: string;
+  recipientLud16: string;
+  recipientPubkey: string;
   memo?: string;
   relays?: readonly string[] | string[];
 }
 
-export interface ZapInvoiceResult {
-  bolt11: string;
+/** What is needed to recognise the receipt of a zap. */
+export interface SentZap {
   zapRequest: NostrEvent;
+  /** The LNURL provider's `nostrPubkey`, the only valid receipt author */
+  receiptPubkey: string;
+}
+
+export interface ZapInvoiceResult extends RequestedInvoice {
+  /** `null` when the provider has no zap support: a plain payment, no receipt */
+  zap: SentZap | null;
   amountSats: number;
   recipientLud16: string;
 }
 
+async function signZap(
+  params: FetchZapInvoiceParams,
+  { allowsNostr, nostrPubkey }: LNURLPayMetadata,
+): Promise<SentZap | null> {
+  if (!allowsNostr || !nostrPubkey || !isHex32(nostrPubkey)) return null;
+
+  const template = createZapRequestTemplate({
+    ...params,
+    action: params.action as MonetizedAction,
+    lnurlEndpoint: getLnurlPayUrl(params.recipientLud16),
+  });
+
+  return {
+    zapRequest: await params.signer.signEvent(template),
+    receiptPubkey: nostrPubkey,
+  };
+}
+
 /**
- * Creates and signs a NIP-57 zap request with the user's active signer,
- * calls the LNURL callback, and retrieves the BOLT-11 payment request.
+ * Fetches a BOLT-11 invoice for a recipient, attaching a signed NIP-57 zap
+ * request when the recipient's LNURL provider supports zaps.
  */
 export async function createZapInvoice(
   params: FetchZapInvoiceParams,
 ): Promise<ZapInvoiceResult> {
-  const {
-    signer,
-    amountSats,
-    action,
-    recipientLud16 = PLATFORM_LUD16,
-    recipientPubkey: paramRecipientPubkey,
-    memo,
-    relays = DEFAULT_RELAYS,
-  } = params;
+  const { signer, amountSats, recipientLud16, recipientPubkey } = params;
 
   if (!signer || signer.type === 'readOnly') {
     throw new Error(
@@ -192,81 +186,26 @@ export async function createZapInvoice(
     );
   }
 
-  // 1. Resolve LNURL-pay metadata
+  // Never substitute another recipient: the sats would go to the wrong person
+  if (!recipientLud16?.trim()) {
+    throw new Error('A recipient Lightning Address is required to pay.');
+  }
+  if (!recipientPubkey?.trim()) {
+    throw new Error('A recipient public key is required to pay.');
+  }
+
   const metadata = await resolveLnurlEndpoint(recipientLud16);
-  const amountMillisats = Math.round(amountSats * 1000);
+  // Before signing, so the user's signer is not asked for nothing
+  assertSendableAmount(amountSats, metadata);
 
-  if (amountMillisats < metadata.minSendable) {
-    throw new Error(
-      `Amount (${amountSats} sats) is below recipient minimum sendable limit (${metadata.minSendable / 1000} sats)`,
-    );
-  }
-
-  if (amountMillisats > metadata.maxSendable) {
-    throw new Error(
-      `Amount (${amountSats} sats) exceeds recipient maximum sendable limit (${metadata.maxSendable / 1000} sats)`,
-    );
-  }
-
-  const lnurlEndpoint = getLnurlPayUrl(recipientLud16);
-  const recipientPubkey =
-    paramRecipientPubkey || metadata.nostrPubkey || ADMIN_PUBKEY;
-
-  // 2. Craft & sign Kind 9734 Zap Request
-  const template = createZapRequestTemplate({
+  const zap = await signZap(params, metadata);
+  const invoice = await requestInvoice(
+    metadata,
     amountSats,
-    action: action as MonetizedAction,
-    recipientPubkey,
-    lnurlEndpoint,
-    memo,
-    relays,
-  });
+    zap ? JSON.stringify(zap.zapRequest) : undefined,
+  );
 
-  const signedZapRequest = await signer.signEvent(template);
-
-  // 3. Request invoice from callback
-  const callbackUrl = new URL(metadata.callback);
-  callbackUrl.searchParams.set('amount', amountMillisats.toString());
-  callbackUrl.searchParams.set('nostr', JSON.stringify(signedZapRequest));
-
-  const callbackRes = await fetch(callbackUrl.toString(), {
-    headers: {
-      Accept: 'application/json',
-    },
-  });
-
-  if (!callbackRes.ok) {
-    throw new Error(
-      `Failed to fetch invoice from LNURL callback: HTTP ${callbackRes.status} ${callbackRes.statusText}`,
-    );
-  }
-
-  interface CallbackResponseData {
-    status?: string;
-    reason?: string;
-    pr?: string;
-  }
-
-  const callbackData = (await callbackRes.json()) as CallbackResponseData;
-
-  if (callbackData.status === 'ERROR') {
-    throw new Error(
-      `LNURL callback returned error: ${callbackData.reason || 'Unknown error'}`,
-    );
-  }
-
-  if (!callbackData.pr || typeof callbackData.pr !== 'string') {
-    throw new Error(
-      'LNURL callback did not return a valid BOLT-11 invoice (pr)',
-    );
-  }
-
-  return {
-    bolt11: callbackData.pr,
-    zapRequest: signedZapRequest,
-    amountSats,
-    recipientLud16,
-  };
+  return { ...invoice, zap, amountSats, recipientLud16 };
 }
 
 /**

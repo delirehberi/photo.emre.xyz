@@ -31,6 +31,7 @@ describe('deleteOwnPhoto', () => {
       createPictureEventTemplate({
         albumCoordinate,
         title: 'Batch',
+        credit: { kind: 'uploader' },
         items: [
           {
             url: `https://media.example/${HASH_A}`,
@@ -81,6 +82,7 @@ describe('deleteOwnPhoto', () => {
     expect(published[1].kind).toBe(5);
     expect(result.replacementPhotos).toHaveLength(1);
     expect(result.replacementPhotos[0].sha256).toBe(HASH_B);
+    expect(result.replacementPhotos[0].credit).toEqual({ kind: 'uploader' });
     expect(result.deletedEventId).toBe(original.id);
     expect(published[1].tags).toContainEqual(['e', original.id]);
   });

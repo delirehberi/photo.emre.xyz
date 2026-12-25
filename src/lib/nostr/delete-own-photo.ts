@@ -14,6 +14,7 @@ import {
   deleteBlobFromHoldingServers,
 } from '../blossom/client';
 import { CURATED_BLOSSOM_SERVERS } from '../blossom/servers';
+import { copyPhotoCreditTags } from './tip-shares';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from './config';
 import {
   createDeletionRequestTemplate,
@@ -262,6 +263,8 @@ export async function deleteOwnPhoto(
       const template = createPictureEventTemplate(
         pictureParamsFromEvent(original, remainingItems, photo.albumCoordinate),
       );
+      // The remaining photos keep their photographer and tip shares.
+      template.tags.push(...copyPhotoCreditTags(original.tags));
       replacementEvent = await publishSignedEvent(
         pool,
         relays,

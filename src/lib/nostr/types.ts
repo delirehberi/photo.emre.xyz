@@ -101,6 +101,32 @@ export interface PhotoExif {
 }
 
 /**
+ * One tip recipient. `weight` is relative: a share is weight / total weight.
+ * Events published here use whole percentages that add up to 100.
+ */
+export type TipShare =
+  | { type: 'nostr'; pubkey: string; relay: string; weight: number }
+  | { type: 'lightning'; address: string; name: string; weight: number };
+
+/**
+ * Who took a photo and who receives its tips. A photo with no credit at all
+ * (older events) has nothing recorded.
+ */
+export type PhotoCredit =
+  | { kind: 'uploader' }
+  | {
+      kind: 'shares';
+      shares: TipShare[];
+      /** False for plain NIP-57 splits that do not name a photographer. */
+      photographerIsFirst: boolean;
+      /**
+       * Part or all of the split cannot be read. The weights that are left do
+       * not say what anyone's share is, so nobody may be paid from them.
+       */
+      incomplete?: true;
+    };
+
+/**
  * Parsed Photo Item (NIP-94 Kind 1063 File Metadata or NIP-68 Kind 20 Picture Event item)
  */
 export interface PhotoMetadata {
@@ -132,6 +158,7 @@ export interface PhotoMetadata {
   itemIndex?: number;
   /** Fallback mirror URLs */
   fallbackUrls?: string[];
+  credit?: PhotoCredit;
   createdAt: number;
 }
 
@@ -159,6 +186,7 @@ export interface PictureEventParams {
   title?: string;
   description?: string;
   tags?: string[];
+  credit?: PhotoCredit;
 }
 
 /**

@@ -484,9 +484,43 @@ export const trDictionary: Dictionary = {
     uploadServerFailed:
       'Fotoğraflar Blossom sunucusuna yüklenemedi. Sunucu izinlerinizi kontrol ediniz veya üst menüden başka bir sunucu seçip tekrar deneyiniz.',
   },
+  tipShares: {
+    question: 'Bu fotoğrafları kim çekti?',
+    uploader: 'Ben çektim',
+    other: 'Başka biri',
+    batchNotice:
+      'Bir yüklemenin tek bir pay dağılımı olur. Farklı fotoğrafçıların fotoğraflarını ayrı ayrı yükleyin.',
+    npubAdvice:
+      'npub önerilir: fotoğrafçı Lightning adresini sonradan değiştirebilir.',
+    lightningWarning:
+      'Lightning adresi fotoğraflarla birlikte herkese açık yayınlanır ve sonradan düzenlenemez.',
+    photographerLabel: 'Fotoğrafçı',
+    recipientLabel: '{row}. alıcı',
+    recipientPlaceholder: 'npub1... veya ad@cuzdan.com',
+    nameLabel: 'Ad',
+    percentLabel: 'Pay (%)',
+    addRecipient: 'Alıcı ekle',
+    addMyself: 'Beni ekle',
+    removeRecipient: '{row}. alıcıyı kaldır',
+    total: 'Toplam: %{total}',
+    errors: {
+      recipientCount: '1 ile 3 arasında alıcı ekleyin.',
+      recipient: '{row}. alıcı: geçerli bir npub veya Lightning adresi girin.',
+      name: '{row}. alıcı: Lightning adresi için bir ad da gerekli.',
+      percent: '{row}. alıcı: pay 0’dan büyük bir tam sayı olmalı.',
+      total: 'Payların toplamı %100 olmalı.',
+      duplicate: 'Aynı alıcı iki kez eklenmiş.',
+      noLightning:
+        '{row}. alıcı: bu Nostr profilinde Lightning adresi bulunamadı.',
+      unreachable:
+        '{row}. alıcı: Lightning adresi yanıt vermediği için ödeme alamaz.',
+    },
+  },
   lightbox: {
     of: '/',
     communityBadge: 'Topluluk Katkısı',
+    photoBy: 'Fotoğraf: {name}',
+    uploadedBy: 'Yükleyen: {name}',
     exifInfo: 'EXIF Bilgisi',
     downloadWatermarked: 'İndir',
     downloadFullRes: 'İndir',
