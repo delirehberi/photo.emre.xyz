@@ -16,6 +16,25 @@ const mockPhotos: PhotoMetadata[] = [
       '31922:32e1827635450ebb3c5a7d12c1f8e7b2b514439ac10a67eef3d9fd9c5c68e245:berlin-2026',
     alt: 'Vintage Camera',
     summary: 'Opening keynote session presentation camera gear',
+    credit: {
+      kind: 'shares',
+      photographerIsFirst: true,
+      shares: [
+        {
+          type: 'lightning',
+          address: 'ana@example.com',
+          name: 'Ana',
+          weight: 80,
+        },
+        {
+          type: 'nostr',
+          pubkey:
+            '32e1827635450ebb3c5a7d12c1f8e7b2b514439ac10a67eef3d9fd9c5c68e245',
+          relay: '',
+          weight: 20,
+        },
+      ],
+    },
     exif: {
       make: 'Sony',
       model: 'ILCE-7M4',
@@ -65,6 +84,17 @@ const mockPhotos: PhotoMetadata[] = [
   },
 ];
 
+const mockProfiles = {
+  '32e1827635450ebb3c5a7d12c1f8e7b2b514439ac10a67eef3d9fd9c5c68e245': {
+    pubkey: '32e1827635450ebb3c5a7d12c1f8e7b2b514439ac10a67eef3d9fd9c5c68e245',
+    name: 'emre',
+    displayName: 'Emre',
+    about: '',
+    picture: '',
+    createdAt: 1700000000,
+  },
+};
+
 const meta: Meta<typeof Lightbox> = {
   title: 'Gallery/Lightbox',
   component: Lightbox,
@@ -85,6 +115,7 @@ export const SingleView: Story = {
           Open Single Photo Lightbox
         </Button>
         <Lightbox
+          profiles={mockProfiles}
           photos={[mockPhotos[0]]}
           activePhoto={mockPhotos[0]}
           open={open}
@@ -103,6 +134,7 @@ export const MultiViewWithNavigation: Story = {
       <div className="p-8 text-center">
         <Button onClick={() => setOpen(true)}>Open Multi-Photo Gallery</Button>
         <Lightbox
+          profiles={mockProfiles}
           photos={mockPhotos}
           activePhoto={mockPhotos[0]}
           open={open}
@@ -122,6 +154,7 @@ export const ExifDrawerOpen: Story = {
       <div className="p-8 text-center">
         <Button onClick={() => setOpen(true)}>Open Lightbox with EXIF</Button>
         <Lightbox
+          profiles={mockProfiles}
           photos={mockPhotos}
           activePhoto={mockPhotos[0]}
           open={open}

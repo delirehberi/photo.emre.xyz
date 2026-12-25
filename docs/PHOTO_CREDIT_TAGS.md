@@ -35,12 +35,18 @@ Example, 70% to a photographer with a Lightning address and 30% to an npub:
 
 ## Reading
 
-Relay data is untrusted. An unusable tag is ignored and the photo still loads.
+Relay data is untrusted. An unusable tag is ignored and the photo still loads,
+but the split is then marked `incomplete`.
 
 - Weights are relative: a share is `weight / total`. As in NIP-57, if there are
   only `zap` tags and none has a weight, the split is equal; otherwise a tag
   without a weight is ignored.
 - Only the first 3 usable recipients are kept.
+- Because weights are relative, dropping a recipient would move their part to
+  the others. `incomplete: true` is set when a tag is unusable, there are more
+  than 3 recipients, or `credit` is `other` with no readable recipient (`shares`
+  is then empty). A zero weight, or a `zap` tag NIP-57 leaves out, loses nothing
+  and does not count.
 
 `PhotoMetadata.credit` has three states:
 
@@ -48,7 +54,11 @@ Relay data is untrusted. An unusable tag is ignored and the photo still loads.
 | --- | --- | --- |
 | `{ kind: "uploader" }` | The uploader took the photo. | "Photo by" the uploader |
 | `{ kind: "shares", shares, photographerIsFirst }` | Explicit shares. | "Photo by" `shares[0]` only if `photographerIsFirst` |
+| the same with `incomplete: true` | Part or all of the split cannot be read. | The name only: no percentages, no tip |
 | `undefined` | Nothing recorded (older photos). | "Uploaded by" |
 
 `photographerIsFirst` is false for plain NIP-57 splits from other clients, and
 when the photographer's own tag was unusable.
+
+Code that shows or pays a split uses `getTipRecipients` in
+`src/lib/nostr/tip-recipients.ts`, which returns `null` for an incomplete split.

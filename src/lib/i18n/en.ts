@@ -515,6 +515,8 @@ export const enDictionary: Dictionary = {
   lightbox: {
     of: 'of',
     communityBadge: 'Community Contribution',
+    photoBy: 'Photo by {name}',
+    uploadedBy: 'Uploaded by {name}',
     exifInfo: 'EXIF Info',
     downloadWatermarked: 'Download',
     downloadFullRes: 'Download',

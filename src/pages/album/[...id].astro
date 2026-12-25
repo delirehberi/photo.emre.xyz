@@ -12,7 +12,11 @@ import {
   queryDeletionEvents,
   withoutDeletedEvents,
 } from '@/lib/nostr/deletion';
-import { parseProfileEvent } from '@/lib/nostr/schemas/profile';
+import {
+  loadProfiles,
+  photoProfilePubkeys,
+  type ProfilesByPubkey,
+} from '@/lib/nostr/tip-recipients';
 import { partitionPhotos } from '@/lib/nostr/partition';
 import { resolveAlbumTarget, encodeAlbumNaddr } from '@/lib/nostr/identifiers';
 import type {
@@ -35,6 +39,7 @@ let albumEvent: NostrEvent | null = null;
 let officialPhotos: PhotoMetadata[] = [];
 let communityPhotos: PhotoMetadata[] = [];
 let organizerProfile: OrganizationProfile | null = null;
+let profiles: ProfilesByPubkey = {};
 let targetRelays: string[] = Array.from(DEFAULT_RELAYS);
 
 if (id) {
@@ -89,23 +94,12 @@ if (id) {
       officialPhotos = partitioned.official;
       communityPhotos = partitioned.community;
 
-      // Fetch Kind 0 Organizer Profile
-      const profileEvent = await pool.queryOne(
-        targetRelays,
-        {
-          kinds: [NOSTR_KINDS.METADATA],
-          authors: [album.pubkey],
-        },
-        { timeoutMs: 1500 },
+      // One query for the organizer, every uploader and share recipient
+      profiles = await loadProfiles(
+        photoProfilePubkeys([{ pubkey: album.pubkey }, ...parsedPhotos]),
+        { pool, relays: targetRelays, timeoutMs: 1500 },
       );
-
-      if (profileEvent) {
-        try {
-          organizerProfile = parseProfileEvent(profileEvent);
-        } catch {
-          // Ignore invalid profile
-        }
-      }
+      organizerProfile = profiles[album.pubkey.toLowerCase()] ?? null;
     }
   } catch (err) {
     console.warn('Relay query error during album page SSR:', err);
@@ -219,7 +213,7 @@ if (organizerProfile) {
             album={album}
             officialPhotos={officialPhotos}
             communityPhotos={communityPhotos}
-            organizerProfile={organizerProfile}
+            initialProfiles={profiles}
             initialPhotoHash={photoParam}
             initialLocale={locale}
             initialLoading={!album}

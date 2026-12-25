@@ -63,8 +63,19 @@ function isShareTag(tag: string[]): boolean {
 }
 
 /**
+ * A tag that gives its recipient nothing on purpose: a zero weight, or (NIP-57)
+ * a `zap` tag without a weight next to weighted ones. Leaving it out moves no
+ * money to the others.
+ */
+function isZeroShare(tag: string[], equalSplit: boolean): boolean {
+  if (tag[0] === LIGHTNING_SHARE_TAG) return tag[2] === '0';
+  return tag[3] === '0' || (!equalSplit && tag[3] === undefined);
+}
+
+/**
  * Reads the credit recorded on a photo event. Relay data is untrusted, so
- * unusable tags are dropped. Returns undefined when nothing was recorded.
+ * unusable tags are dropped and the split is marked incomplete. Returns
+ * undefined when nothing was recorded.
  */
 export function parsePhotoCredit(tags: string[][]): PhotoCredit | undefined {
   const usable = tags.filter((tag) => Array.isArray(tag));
@@ -81,13 +92,21 @@ export function parsePhotoCredit(tags: string[][]): PhotoCredit | undefined {
   );
   const shares = parsed.filter((share): share is TipShare => share !== null);
 
-  if (shares.length === 0) {
+  const incomplete =
+    shares.length > MAX_TIP_SHARES ||
+    (marker === CREDIT_OTHER && shares.length === 0) ||
+    shareTags.some(
+      (tag, index) => !parsed[index] && !isZeroShare(tag, equalSplit),
+    );
+
+  if (shares.length === 0 && !incomplete) {
     return marker === CREDIT_UPLOADER ? { kind: 'uploader' } : undefined;
   }
   return {
     kind: 'shares',
     shares: shares.slice(0, MAX_TIP_SHARES),
-    photographerIsFirst: marker === CREDIT_OTHER && parsed[0] !== null,
+    photographerIsFirst: marker === CREDIT_OTHER && Boolean(parsed[0]),
+    ...(incomplete && { incomplete }),
   };
 }
 
@@ -111,7 +130,10 @@ export function createPhotoCreditTags(credit?: PhotoCredit): string[][] {
   if (!credit) return [];
   if (credit.kind === 'uploader') return [[CREDIT_TAG, CREDIT_UPLOADER]];
 
-  const { shares, photographerIsFirst } = credit;
+  const { shares, photographerIsFirst, incomplete } = credit;
+  if (incomplete) {
+    throw new Error('Cannot publish an incomplete tip split');
+  }
   if (shares.length === 0 || shares.length > MAX_TIP_SHARES) {
     throw new Error(`Tip shares need 1 to ${MAX_TIP_SHARES} recipients`);
   }

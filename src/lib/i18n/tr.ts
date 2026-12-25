@@ -519,6 +519,8 @@ export const trDictionary: Dictionary = {
   lightbox: {
     of: '/',
     communityBadge: 'Topluluk Katkısı',
+    photoBy: 'Fotoğraf: {name}',
+    uploadedBy: 'Yükleyen: {name}',
     exifInfo: 'EXIF Bilgisi',
     downloadWatermarked: 'İndir',
     downloadFullRes: 'İndir',

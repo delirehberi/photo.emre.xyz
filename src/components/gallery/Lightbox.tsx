@@ -12,6 +12,8 @@ import {
 } from '@/lib/nostr/delete-own-photo';
 import { PhotoDeleteDialog } from './PhotoDeleteDialog';
 import { LightboxThumbnails } from './LightboxThumbnails';
+import { PhotoByline } from './PhotoByline';
+import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
   ChevronLeft,
   ChevronRight,
@@ -28,6 +30,8 @@ import { DEFAULT_BLOSSOM_SERVER } from '@/lib/blossom/config';
 
 export interface LightboxProps {
   photos: PhotoMetadata[];
+  /** Kind 0 profiles of uploaders and share recipients. */
+  profiles?: ProfilesByPubkey;
   activePhoto: PhotoMetadata | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,6 +43,7 @@ export interface LightboxProps {
 
 export function Lightbox({
   photos,
+  profiles = {},
   activePhoto,
   open,
   onOpenChange,
@@ -300,7 +305,7 @@ export function Lightbox({
           </div>
 
           {/* Main Visual Canvas with Navigation Chevrons */}
-          <div className="relative flex flex-1 items-center justify-center p-2 sm:p-6 overflow-hidden">
+          <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-6 overflow-hidden">
             {/* Previous Photo Button */}
             {photos.length > 1 && (
               <button
@@ -323,7 +328,7 @@ export function Lightbox({
                   currentPhoto.summary ||
                   'Enlarged photo view'
                 }
-                className="max-h-[82vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
+                className="max-h-[72vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
               />
             </div>
 
@@ -540,6 +545,8 @@ export function Lightbox({
               </div>
             )}
           </div>
+
+          <PhotoByline photo={currentPhoto} profiles={profiles} />
 
           <LightboxThumbnails
             photos={photos}
