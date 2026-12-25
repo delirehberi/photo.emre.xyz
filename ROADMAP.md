@@ -64,7 +64,7 @@
 | **Legacy Photo Item** | `1063` | NIP-94 File Metadata | Read for older photos. New uploads do not publish this kind. Tags: `["url", ...]`, `["x", "<sha256>"]`, `["m", "image/jpeg"]`, `["dim", "<width>x<height>"]`, `["a", "31922:<org_pubkey>:<d_tag>"]` |
 | **Blossom Server List** | `10063` | Blossom user server list | `["server", "<url>"]` tags, read to offer a user's own servers |
 | **Blossom Authorization** | `24242` | BUD-11 | Signed per upload or delete. Tags: `["t", "upload" \| "delete"]`, `["expiration", "<unix>"]`, `["x", "<sha256>"]` |
-| **Prepaid Zap / Credit** | `9735` / `30078` | NIP-57 Zap Receipt / Verifiable App Data | Zap receipts confirm organisation zaps paid by QR code. Prepaid credit is planned. |
+| **Prepaid Zap / Credit** | `9735` / `30078` | NIP-57 Zap Receipt / Verifiable App Data | Zap receipts confirm organisation zaps and photo tips paid by QR code. Prepaid credit is planned. |
 
 #### Official Gallery vs. Community Uploads
 On `/album/[id]`:
@@ -75,6 +75,7 @@ On `/album/[id]`:
 ### 1.4 Lightning Network
 
 - **Available**: organisation zaps (NIP-57) on organisation pages through WebLN, NWC (NIP-47), or a LNURL / Lightning address invoice. WebLN and NWC payments show success when the wallet confirms them; QR payments wait for a zap receipt.
+- **Available**: photo tips in the photo viewer, without login. Recipients known by public key get a NIP-57 zap; a bare Lightning address gets a plain LNURL payment. A tip is confirmed by the wallet, a zap receipt, or the provider's LUD-21 verify URL. Without any of these, the payer marks it as sent.
 - **Planned: Prepaid Model**:
   - **Create Organisation**: `100 sats`
   - **Create Event / Album**: `100 sats`
@@ -100,7 +101,7 @@ On `/album/[id]`:
 | **Phase 2** | Nostr Relay Engine & Data Modeling | Relay mesh client, cache relay, event schemas (Kind 0, 20, 31922, 31923, 31924, 1063), official vs. community partition | Phase 1 |
 | **Phase 3** | Blossom Media & Edge Watermarking | Blossom client with server choice, Kind 24242 upload auth with NIP-98 fallback, watermarking (planned) | Phase 2 |
 | **Phase 4** | Authentication & Admin Keypair Creator | NIP-07 extension & NIP-46 Bunker login, Admin keypair generator (`nsec`/`npub`) with one-time reveal modal | Phase 3 |
-| **Phase 5** | Lightning Monetization | WebLN, NWC and LNURL organisation zaps (available); prepaid 100/100/21 sat enforcement (planned) | Phase 4 |
+| **Phase 5** | Lightning Monetization | WebLN, NWC and LNURL organisation zaps and photo tips (available); prepaid 100/100/21 sat enforcement (planned) | Phase 4 |
 | **Phase 6** | Frontend Gallery, Lightbox & Polish | CLS-free dual-section Masonry layout (`dim` aspect ratios), Lightbox with EXIF viewer, Storybook coverage | Phase 5 |
 | **Phase 7** | Edge Caching & Open-Source Release | Cloudflare Cache API with SWR headers, self-hosting guide, Wrangler configs, security audit | Phase 6 |
 | **Phase 8** | v1.0.0 Product Gaps (PHO-3) | Batch publishing, self-service editing, admin metrics, relay checks, older events, Turkish and English screens | Phase 7 |
@@ -157,7 +158,8 @@ On `/album/[id]`:
 
 ### Phase 5: Lightning Network Monetization
 - [x] Organisation zaps (NIP-57) through WebLN (`window.webln.sendPayment(invoice)`), NWC (NIP-47) with stored connection strings, and LNURL / Lightning address invoices.
-- [x] Zap receipts: QR payments wait for a NIP-57 zap receipt before success is shown.
+- [x] Zap receipts: organisation zaps paid by QR code wait for a NIP-57 zap receipt before success is shown. If the provider does not support zaps, the payer gets a plain invoice with no confirmation.
+- [x] Photo tips (PHO-33): photographer credit and tip shares in both upload forms (up to 3 recipients), recipients shown in the viewer, payment without login, and photo links with their own preview.
 - [ ] Planned: prepaid rate enforcement module:
   - Organisation Creation: `100 sats`
   - Event / Album Creation: `100 sats`
@@ -216,4 +218,4 @@ On `/album/[id]`:
 | **Component Docs** | Storybook 8+ | Isolated component development and state testing |
 | **Nostr Engine** | `nostr-tools` | TypeScript Nostr library |
 | **Media Backend** | Blossom (default `blossom.primal.net`, self-hostable) | Decentralized, content-addressed, Kind 24242 authenticated storage |
-| **Monetization** | WebLN + NWC (NIP-47) + LNURL | Organisation zaps today; prepaid fees planned |
+| **Monetization** | WebLN + NWC (NIP-47) + LNURL | Organisation zaps and photo tips today; prepaid fees planned |

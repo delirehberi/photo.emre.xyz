@@ -209,7 +209,7 @@ make deploy
 - **Kind 10063**: Blossom server list. Used to offer a user's own servers.
 - **Kind 24242**: Blossom upload and delete authorization (BUD-11).
 - **Kind 27235**: NIP-98 HTTP authorization for admin actions, cache purges, and the Blossom fallback.
-- **Kind 9735**: NIP-57 zap receipts for organisation zaps.
+- **Kind 9735**: NIP-57 zap receipts for organisation zaps and photo tips.
 
 ---
 

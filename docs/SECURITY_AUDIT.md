@@ -135,6 +135,16 @@ The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/
 - **Tests**: `tests/api/cache-invalidate.test.ts`: "returns 401 when the authorization event is outside the drift window", "returns 403 when non-admin user attempts to invalidate another pubkeys coordinate", "returns 403 when a non-admin purges by slug", and "returns 200 and purges only the album and listing entries when the owner invalidates their own coordinate".
 - **Finding**: **Partial** (replay as in section 3.3).
 
+### 3.7 Zap Receipts and Photo Tips
+
+- **Implementation**: `validateZapReceipt` and `waitForZapReceipt` in `src/lib/lightning/settlement.ts`, `createTipInvoice` in `src/lib/lightning/tip-invoice.ts`, `createTemporarySigner` in `src/lib/lightning/temporary-signer.ts`.
+- **Receipt checks**: the author must be the `nostrPubkey` of the recipient's Lightning provider, the signature is verified on a clean copy, and the invoice, zap request and amount must match.
+- **Tips without login**: each zap is signed with a new temporary key that is kept in memory only. It is never written to browser storage or shown.
+- **Untrusted recipients**: tip shares are relay data. A split that cannot be read completely is marked `incomplete`, and `getTipRecipients` in `src/lib/nostr/tip-recipients.ts` returns `null` for it, so it cannot be paid.
+- **Limits**: the uploader chooses the recipients and types the name shown for a bare Lightning address. The app does not prove that this person took the photo. WebLN and NWC payments are shown as paid when the wallet reports success, without waiting for a receipt.
+- **Tests**: `tests/lightning/settlement.test.ts`: "rejects receipt signed by another key", "rejects receipt without an invoice when one is expected", "rejects receipt when zap request ID does not match" and "rejects receipt when settled amount is below expected sats". `tests/lightning/tip-invoice.test.ts`: "signs each zap without login with its own temporary key" and "rejects an invoice for another amount". `tests/nostr/tip-shares.test.ts`: "caps the recipients at three and reports the rest as lost". These use generated events and mocks, not a live wallet.
+- **Finding**: **Partial** (see the limits above).
+
 ---
 
 ## 4. HTTP Security Headers
@@ -143,7 +153,7 @@ The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/
 
 - `SECURITY_HEADERS` in `src/lib/security/headers.ts` is applied by `onRequest` in `src/middleware.ts`. A header is set only when the response does not already have it, so a route can override one.
 - `src/middleware.ts` sets `Cache-Control` on cacheable responses only when the route has not set one, using `DEFAULT_CACHE_CONFIG` from `src/lib/cache/edge-cache.ts`. Admin and `/api/admin` responses get `private, no-cache, no-store, must-revalidate`.
-- `isCacheableRoute` in `src/lib/security/headers.ts` excludes `/admin`, `/api/admin`, `/api/cache`, and `/events/create`. Only GET requests are cached.
+- `isCacheableRoute` in `src/lib/security/headers.ts` excludes `/admin`, `/api/admin`, `/api/cache`, and `/events/create`. Only GET requests are cached. `isCacheableQuery` in `src/lib/cache/photo-variants.ts` also refuses album URLs with any query other than a valid photo link, so invented URLs cannot fill the cache.
 - Tests: `tests/security/security-headers.test.ts` covers HSTS, COOP, `X-Frame-Options`, `nosniff`, the referrer policy, and the cacheable routes. `tests/cache/edge-cache.test.ts` covers the cache layer.
 
 ### 4.2 Current headers (quoted from `SECURITY_HEADERS`)

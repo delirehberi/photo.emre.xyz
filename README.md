@@ -15,7 +15,7 @@
 |   +-----------------------+     +------------------------+     +--------------------+   |
 |   |  Nostr Relays (Mesh)  |     |  Blossom Media Servers |     | Lightning Network  |   |
 |   |  - Kind 0 (Org Meta)  |     |  - blossom.primal.net  |     |  - WebLN & NWC     |   |
-|   |  - Kind 20 (Pictures) |     |  - Kind 24242 (BUD-11) |     |  - Org zaps        |   |
+|   |  - Kind 20 (Pictures) |     |  - Kind 24242 (BUD-11) |     |  - Zaps, photo tips|   |
 |   |  - Kind 31922/31923   |     |  - SHA-256 Blobs       |     |  - Paywall: planned|   |
 |   |  - Kind 31924 (Lists) |     |  - Kind 10063 (Servers)|     |                    |   |
 |   +-----------------------+     +------------------------+     +--------------------+   |
@@ -56,7 +56,7 @@ Binary assets (high-resolution JPEG, PNG, WEBP) are stored on content-addressed 
 Every photo event stores image dimensions in its NIP-94 `dim` tag (e.g. `1600x1067`). The frontend calculates exact CSS aspect ratios before images load, completely eliminating Cumulative Layout Shift (CLS).
 
 ### 5. Bitcoin Lightning
-- **Available**: zaps to organisations (NIP-57) through WebLN, NWC, or a Lightning address (LUD-16), on organisation pages.
+- **Available**: zaps to organisations (NIP-57) on organisation pages, and tips for a single photo in the photo viewer. Both can be paid with WebLN, NWC, or a QR invoice.
 - **Planned**: prepaid fees and an admin exemption. See [Planned (Not Available Yet)](#️-planned-not-available-yet).
 
 ---
@@ -74,6 +74,9 @@ Every photo event stores image dimensions in its NIP-94 `dim` tag (e.g. `1600x10
 - **Admin and public metrics**: the admin dashboard shows live metrics and relay/media checks. `/stats` returns public telemetry as JSON.
 - **Languages**: Turkish (default) and English screens. Some form validation messages are still Turkish only (PHO-39).
 - **Organisation zaps**: NIP-57 zaps through WebLN, NWC, or LNURL when an organisation has a Lightning address.
+- **Photo tips**: visitors can tip from the photo viewer without logging in. The viewer shows who receives the sats. A split tip is one payment per recipient.
+- **Photo credit and tip shares**: the upload forms ask who took the photos and can share tips between up to 3 recipients. See [`docs/PHOTO_CREDIT_TAGS.md`](./docs/PHOTO_CREDIT_TAGS.md).
+- **Photo links**: each photo has a share button. Its link opens that photo and has its own link preview.
 
 ---
 
@@ -90,7 +93,7 @@ Every photo event stores image dimensions in its NIP-94 `dim` tag (e.g. `1600x10
 | Event Kind | Protocol Standard | Description | Key Tags |
 | :--- | :--- | :--- | :--- |
 | **Kind 0** | NIP-01 | Organization / User Metadata | `name`, `display_name`, `about`, `picture`, `nip05`, `lud16` |
-| **Kind 20** | NIP-68 | Photo batch (one event per upload) | `a` (album coordinate), `title`, `t`, `imeta` |
+| **Kind 20** | NIP-68 | Photo batch (one event per upload) | `a` (album coordinate), `title`, `t`, `imeta`, `credit`, `zap`, `lnsplit` |
 | **Kind 31922** | NIP-52 | Date-based Calendar Event Album | `d` (slug), `title`, `summary`, `start`, `end`, `location`, `t: event-album` |
 | **Kind 31923** | NIP-52 | Time-based Calendar Event Album (shown and edited in place) | Same as Kind 31922 |
 | **Kind 31924** | NIP-52 | Monthly calendar list (federated curation) | `d`, `title`, `description`, `a` |
