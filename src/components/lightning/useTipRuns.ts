@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TipRun } from '@/lib/lightning/tip-run';
 
-/** Tips started on this page, by photo hash. */
+/** Tips started on this page, by `photoKey`: hash and uploader. */
 export interface TipRuns {
-  get: (photoSha256: string) => TipRun | undefined;
-  set: (photoSha256: string, run: TipRun | null) => void;
+  get: (key: string) => TipRun | undefined;
+  set: (key: string, run: TipRun | null) => void;
 }
 
 /**
@@ -18,13 +18,13 @@ export function useTipRuns(): TipRuns {
 
   useEffect(() => () => latest.current.forEach((run) => run.dispose()), []);
 
-  const get = useCallback((sha256: string) => runs.get(sha256), [runs]);
-  const set = useCallback((sha256: string, run: TipRun | null) => {
-    latest.current.get(sha256)?.dispose();
+  const get = useCallback((key: string) => runs.get(key), [runs]);
+  const set = useCallback((key: string, run: TipRun | null) => {
+    latest.current.get(key)?.dispose();
     setRuns((known) => {
       const next = new Map(known);
-      if (run) next.set(sha256, run);
-      else next.delete(sha256);
+      if (run) next.set(key, run);
+      else next.delete(key);
       return next;
     });
   }, []);

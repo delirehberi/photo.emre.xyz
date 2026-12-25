@@ -2,6 +2,7 @@ import type { PhotoMetadata } from '@/lib/nostr/types';
 import { useI18n } from '@/lib/i18n/context';
 import { cn } from '@/lib/utils';
 import { getThumbnailUrl } from '@/lib/media';
+import { photoKey } from '@/lib/nostr/photo-link';
 
 interface LightboxThumbnailsProps {
   photos: PhotoMetadata[];
@@ -22,7 +23,7 @@ export function LightboxThumbnails({
     <div className="relative z-30 flex items-center justify-center gap-2 border-t border-zinc-800/80 bg-zinc-950/70 p-3 backdrop-blur-md overflow-x-auto max-w-full">
       {photos.map((p, idx) => (
         <button
-          key={p.sha256}
+          key={photoKey(p)}
           type="button"
           onClick={() => onSelect(idx)}
           className={cn(

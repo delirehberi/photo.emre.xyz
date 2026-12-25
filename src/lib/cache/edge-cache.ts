@@ -8,6 +8,7 @@
  */
 
 import { albumIdentifiers, albumPaths, localizedPaths } from './album-paths';
+import * as variants from './photo-variants';
 
 export interface CacheOptions {
   /** Edge time-to-live in seconds (s-maxage) */
@@ -122,6 +123,15 @@ export class EdgeCacheManager {
    */
   public async match(request: Request | string): Promise<Response | null> {
     const key = toCacheKey(request);
+    const entry = await this.read(key);
+    const marker = variants.generationKeyOfVariant(key);
+    if (!entry || !marker) return entry;
+    const generation = await (await this.read(marker))?.text();
+    const stamped = entry.headers.get(variants.GENERATION_HEADER);
+    return generation && generation === stamped ? entry : null;
+  }
+
+  private async read(key: string): Promise<Response | null> {
     const cfCache = this.getCfCache();
 
     if (cfCache) {
@@ -204,6 +214,11 @@ export class EdgeCacheManager {
     });
 
     const key = toCacheKey(request);
+    const marker = variants.generationKeyOfVariant(key);
+    if (marker) {
+      const generation = await this.currentGeneration(marker);
+      cacheableResponse.headers.set(variants.GENERATION_HEADER, generation);
+    }
     const cfCache = this.getCfCache();
 
     if (cfCache) {
@@ -236,6 +251,16 @@ export class EdgeCacheManager {
     });
   }
 
+  private async currentGeneration(marker: string): Promise<string> {
+    const known = await (await this.read(marker))?.text();
+    if (known) return known;
+    const generation = crypto.randomUUID();
+    await this.put(marker, new Response(generation), {
+      sMaxAge: variants.GENERATION_TTL_SECONDS,
+    });
+    return generation;
+  }
+
   /**
    * Returns current count of entries in in-memory fallback cache.
    */
@@ -265,6 +290,10 @@ export class EdgeCacheManager {
     if (this.memoryCache.delete(key)) {
       deleted = true;
     }
+
+    // Purging an album page also purges its photo links
+    const marker = variants.generationKeyOfAlbumPage(key);
+    if (marker) await this.delete(marker);
 
     return deleted;
   }

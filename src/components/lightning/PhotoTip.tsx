@@ -13,6 +13,7 @@ import type {
   ProfilesByPubkey,
   TipRecipient,
 } from '@/lib/nostr/tip-recipients';
+import { photoKey } from '@/lib/nostr/photo-link';
 import type { PhotoMetadata } from '@/lib/nostr/types';
 import { TipModal, type TipTarget } from './TipModal';
 import { TipStatusList } from './TipStatusList';
@@ -58,7 +59,7 @@ export function PhotoTip({
   const { locale } = useI18n();
   const text = TIP_TEXT[locale];
   const [target, setTarget] = useState<TipTarget | null>(null);
-  const run = runs.get(photo.sha256);
+  const run = runs.get(photoKey(photo));
   const payable = recipients.some((r) => r.lightningAddress);
 
   return (
