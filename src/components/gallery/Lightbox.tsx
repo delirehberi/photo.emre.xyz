@@ -11,6 +11,7 @@ import {
   type DeleteOwnPhotoResult,
 } from '@/lib/nostr/delete-own-photo';
 import { PhotoDeleteDialog } from './PhotoDeleteDialog';
+import { LightboxThumbnails } from './LightboxThumbnails';
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,8 +24,6 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { getThumbnailUrl } from '@/lib/media';
 import { DEFAULT_BLOSSOM_SERVER } from '@/lib/blossom/config';
 
 export interface LightboxProps {
@@ -542,34 +541,11 @@ export function Lightbox({
             )}
           </div>
 
-          {/* Bottom Thumbnails Navigation Strip */}
-          {photos.length > 1 && (
-            <div className="relative z-30 flex items-center justify-center gap-2 border-t border-zinc-800/80 bg-zinc-950/70 p-3 backdrop-blur-md overflow-x-auto max-w-full">
-              {photos.map((p, idx) => (
-                <button
-                  key={p.sha256}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  className={cn(
-                    'relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-md border transition-all duration-200 focus:outline-none',
-                    idx === currentIndex
-                      ? 'border-amber-400 ring-2 ring-amber-400/40 scale-105'
-                      : 'border-zinc-800 opacity-60 hover:opacity-100',
-                  )}
-                  aria-label={t.lightbox.jumpToPhoto.replace(
-                    '{index}',
-                    String(idx + 1),
-                  )}
-                >
-                  <img
-                    src={getThumbnailUrl(p.url)}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
+          <LightboxThumbnails
+            photos={photos}
+            currentIndex={currentIndex}
+            onSelect={setCurrentIndex}
+          />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
       <PhotoDeleteDialog
