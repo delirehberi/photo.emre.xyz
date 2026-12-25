@@ -28,6 +28,66 @@ function toCleanEvent(event: NostrEvent): NostrEvent {
   };
 }
 
+/**
+ * NIP-01 replaceable events: kinds 0, 3, and 10000–19999.
+ * Relays keep only the newest event for each pubkey + kind.
+ */
+function isReplaceableKind(kind: number): boolean {
+  return kind === 0 || kind === 3 || (kind >= 10000 && kind < 20000);
+}
+
+/**
+ * NIP-01 addressable events: kinds 30000–39999.
+ * Relays keep only the newest event for each pubkey + kind + d tag.
+ */
+function isAddressableKind(kind: number): boolean {
+  return kind >= 30000 && kind < 40000;
+}
+
+function isEventIdLookup(filter: Filter): boolean {
+  return Array.isArray(filter.ids) && filter.ids.length > 0;
+}
+
+/**
+ * Replaceable and addressable lookups must wait for the newest version.
+ * Event ID lookups stay on the fast first-match path.
+ */
+function shouldCollectNewestEvent(filter: Filter): boolean {
+  if (isEventIdLookup(filter)) return false;
+  const kinds = filter.kinds;
+  if (!kinds || kinds.length === 0) return false;
+  return kinds.some(
+    (kind) => isReplaceableKind(kind) || isAddressableKind(kind),
+  );
+}
+
+/**
+ * NIP-01 replacement: higher created_at wins; equal timestamps keep the lowest id.
+ */
+function isNewerReplaceableEvent(
+  candidate: NostrEvent,
+  current: NostrEvent | null,
+): boolean {
+  if (!current) return true;
+  if (candidate.created_at !== current.created_at) {
+    return candidate.created_at > current.created_at;
+  }
+  return candidate.id < current.id;
+}
+
+function isVerifiedEvent(
+  event: NostrEvent | null | undefined,
+  verifySignatures: boolean,
+): event is NostrEvent {
+  if (!event || !event.id) return false;
+  if (!verifySignatures) return true;
+  try {
+    return verifyEvent(toCleanEvent(event));
+  } catch {
+    return false;
+  }
+}
+
 export class RelayPoolManager {
   private pool: SimplePool;
 
@@ -152,7 +212,9 @@ export class RelayPoolManager {
 
   /**
    * Fetches a single event matching the filter from the relay mesh.
-   * Useful for fetching replaceable events (e.g. Kind 0 Profile or Kind 31922 Event Album).
+   * Event ID lookups resolve on the first valid match. Replaceable and
+   * addressable kinds collect until every relay sends EOSE or the timeout
+   * passes, then return the newest valid event (NIP-01).
    *
    * @param relays Target relay URLs (defaults to DEFAULT_RELAYS)
    * @param filter Nostr subscription filter
@@ -166,6 +228,7 @@ export class RelayPoolManager {
   ): Promise<NostrEvent | null> {
     const timeoutMs = options.timeoutMs ?? RELAY_TIMEOUTS.QUERY;
     const verifySignatures = options.verifySignatures ?? true;
+    const collectNewest = shouldCollectNewestEvent(filter);
 
     if (!relays || relays.length === 0) {
       return null;
@@ -179,6 +242,7 @@ export class RelayPoolManager {
     return new Promise<NostrEvent | null>((resolve) => {
       let isSettled = false;
       let closer: { close: (reason?: string) => void } | undefined;
+      let newest: NostrEvent | null = null;
 
       const cleanupAndResolve = (ev: NostrEvent | null) => {
         if (isSettled) return;
@@ -201,44 +265,65 @@ export class RelayPoolManager {
         resolve(ev);
       };
 
+      const considerEvent = (event: NostrEvent) => {
+        if (!isVerifiedEvent(event, verifySignatures)) return;
+        if (!collectNewest) {
+          cleanupAndResolve(event);
+          return;
+        }
+        if (isNewerReplaceableEvent(event, newest)) {
+          newest = event;
+        }
+      };
+
       const timer = setTimeout(() => {
-        cleanupAndResolve(null);
+        cleanupAndResolve(collectNewest ? newest : null);
       }, timeoutMs);
 
       try {
-        if (typeof this.pool.subscribe === 'function') {
+        if (collectNewest && typeof this.pool.subscribeEose === 'function') {
+          closer = this.pool.subscribeEose(relayUrls, filter, {
+            maxWait: timeoutMs,
+            onevent: (event: NostrEvent) => {
+              considerEvent(event);
+            },
+            onclose: () => cleanupAndResolve(newest),
+          });
+        } else if (typeof this.pool.subscribe === 'function') {
           closer = this.pool.subscribe(relayUrls, filter, {
             maxWait: timeoutMs,
             onevent: (event: NostrEvent) => {
-              if (!event || !event.id) return;
-              if (verifySignatures) {
-                try {
-                  if (!verifyEvent(toCleanEvent(event))) return;
-                } catch {
-                  return;
-                }
-              }
-              cleanupAndResolve(event);
+              considerEvent(event);
             },
-            onclose: () => cleanupAndResolve(null),
+            onclose: () => cleanupAndResolve(collectNewest ? newest : null),
           });
         } else if (typeof this.pool.get === 'function') {
           // Fallback for custom or mock pool implementations
           this.pool
             .get(relayUrls, filter)
             .then((ev) => {
-              if (ev && (!verifySignatures || verifyEvent(toCleanEvent(ev)))) {
+              if (isVerifiedEvent(ev, verifySignatures)) {
                 cleanupAndResolve(ev);
               } else {
                 cleanupAndResolve(null);
               }
             })
             .catch(() => cleanupAndResolve(null));
+        } else if (typeof this.pool.querySync === 'function') {
+          this.pool
+            .querySync(relayUrls, filter)
+            .then((rawEvents) => {
+              for (const event of rawEvents) {
+                considerEvent(event);
+              }
+              cleanupAndResolve(collectNewest ? newest : null);
+            })
+            .catch(() => cleanupAndResolve(collectNewest ? newest : null));
         } else {
           cleanupAndResolve(null);
         }
       } catch {
-        cleanupAndResolve(null);
+        cleanupAndResolve(collectNewest ? newest : null);
       }
     });
   }
