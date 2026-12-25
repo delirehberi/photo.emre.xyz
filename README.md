@@ -119,4 +119,4 @@ make deploy
 
 ## 📄 License
 
-MIT License. Open source and self-hostable.
+Released under the MIT + NO CLAUDE License (MITNC-1.0). See [`LICENSE`](./LICENSE). Open source and self-hostable.
