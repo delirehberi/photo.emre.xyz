@@ -4,112 +4,34 @@ import Header from '@/components/Header.astro';
 import { DualSectionGallery } from '@/components/gallery/DualSectionGallery';
 import { EventAlbumEditPage } from '@/components/events/EventAlbumEditPage';
 import { AlbumOwnerEditLink } from '@/components/events/AlbumOwnerEditLink';
-import { getSharedRelayPool } from '@/lib/nostr/pool';
-import { DEFAULT_RELAYS, NOSTR_KINDS } from '@/lib/nostr/config';
-import { parseEventAlbum } from '@/lib/nostr/schemas/album';
-import { extractPhotosFromEvent } from '@/lib/nostr/schemas/photo';
-import {
-  queryDeletionEvents,
-  withoutDeletedEvents,
-} from '@/lib/nostr/deletion';
-import {
-  loadProfiles,
-  photoProfilePubkeys,
-  type ProfilesByPubkey,
-} from '@/lib/nostr/tip-recipients';
-import { partitionPhotos } from '@/lib/nostr/partition';
-import {
-  buildAlbumPreview,
-  parsePhotoLink,
-  type AlbumPreview,
-} from '@/lib/nostr/photo-link';
-import { resolveAlbumTarget, encodeAlbumNaddr } from '@/lib/nostr/identifiers';
-import type {
-  EventAlbum,
-  PhotoMetadata,
-  OrganizationProfile,
-  NostrEvent,
-} from '@/lib/nostr/types';
-import { getLocaleFromUrl } from '@/lib/i18n/context';
+import { loadAlbumPage, type AlbumPage } from './_load-album-page';
 
 export const prerender = false;
 
-const locale = getLocaleFromUrl(Astro.url);
-const { id } = Astro.params;
-const photoLink = parsePhotoLink(Astro.url.searchParams);
-const editMode = Astro.url.searchParams.get('edit') === '1';
-
-let album: EventAlbum | null = null;
-let albumEvent: NostrEvent | null = null;
-let officialPhotos: PhotoMetadata[] = [];
-let communityPhotos: PhotoMetadata[] = [];
-let organizerProfile: OrganizationProfile | null = null;
-let profiles: ProfilesByPubkey = {};
-let targetRelays: string[] = Array.from(DEFAULT_RELAYS);
-
-if (id) {
-  try {
-    const resolved = resolveAlbumTarget(id);
-    if (resolved.relays && resolved.relays.length > 0) {
-      targetRelays = Array.from(
-        new Set([...DEFAULT_RELAYS, ...resolved.relays]),
-      );
-    }
-
-    const pool = getSharedRelayPool();
-    const loadedAlbumEvent = await pool.queryOne(
-      targetRelays,
-      resolved.filter,
-      {
-        timeoutMs: 2500,
-      },
-    );
-
-    if (loadedAlbumEvent) {
-      albumEvent = loadedAlbumEvent;
-      album = parseEventAlbum(loadedAlbumEvent);
-
-      // Fetch Kind 1063 & Kind 20 photos referencing this coordinate
-      const photoEvents = await pool.queryEvents(
-        targetRelays,
-        {
-          kinds: [NOSTR_KINDS.PHOTO_METADATA, NOSTR_KINDS.PICTURE_EVENT],
-          '#a': [album.coordinate],
-        },
-        { timeoutMs: 2000 },
-      );
-
-      const deletions = await queryDeletionEvents(
-        photoEvents.map((event) => event.id),
-        { pool, relays: targetRelays, timeoutMs: 1500 },
-      );
-      const visiblePhotoEvents = withoutDeletedEvents(photoEvents, deletions);
-
-      const parsedPhotos: PhotoMetadata[] = [];
-      for (const pe of visiblePhotoEvents) {
-        try {
-          const extracted = extractPhotosFromEvent(pe, album.coordinate);
-          parsedPhotos.push(...extracted);
-        } catch {
-          // Discard invalid photo events
-        }
-      }
-
-      const partitioned = partitionPhotos(parsedPhotos, album.pubkey);
-      officialPhotos = partitioned.official;
-      communityPhotos = partitioned.community;
-
-      // One query for the organizer, every uploader and share recipient
-      profiles = await loadProfiles(
-        photoProfilePubkeys([{ pubkey: album.pubkey }, ...parsedPhotos]),
-        { pool, relays: targetRelays, timeoutMs: 1500 },
-      );
-      organizerProfile = profiles[album.pubkey.toLowerCase()] ?? null;
-    }
-  } catch (err) {
-    console.warn('Relay query error during album page SSR:', err);
-  }
+interface Props {
+  /** Loaded by a route that renders this page as a component. */
+  page?: AlbumPage;
 }
+
+const { id } = Astro.params;
+const page = Astro.props.page ?? (await loadAlbumPage(Astro.url, id));
+const {
+  album,
+  albumEvent,
+  officialPhotos,
+  communityPhotos,
+  profiles,
+  locale,
+  editMode,
+  photoLink,
+  canonicalUrl,
+  preview,
+} = page;
+Astro.response.headers.set('Cache-Control', page.cacheControl);
+
+const organizerProfile = album
+  ? (profiles[album.pubkey.toLowerCase()] ?? null)
+  : null;
 
 const leadPhotoUrl =
   officialPhotos[0]?.url || communityPhotos[0]?.url || '/og-image.jpg';
@@ -119,42 +41,6 @@ const pageDescription =
   (locale === 'en'
     ? 'Sovereign event photo album powered by Nostr & Blossom'
     : 'Nostr ve Blossom destekli bağımsız etkinlik fotoğraf albümü');
-
-let canonicalUrl = Astro.url.href;
-if (album) {
-  try {
-    const canonicalNaddr = encodeAlbumNaddr(album);
-    canonicalUrl = new URL(`/album/${canonicalNaddr}`, Astro.url.origin).href;
-  } catch {
-    // Keep current URL
-  }
-}
-
-const preview: AlbumPreview | null = album
-  ? buildAlbumPreview({
-      album,
-      photos: [...officialPhotos, ...communityPhotos],
-      profiles,
-      link: photoLink,
-      locale,
-      albumUrl: canonicalUrl,
-    })
-  : null;
-
-if (preview?.cacheable && !editMode) {
-  // Edge caching with SWR for valid resolved live albums
-  Astro.response.headers.set(
-    'Cache-Control',
-    'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
-  );
-} else {
-  // Never cache unresolved/cold relay states to prevent CDN cache poisoning,
-  // nor photo links that match nothing, which anyone can make up
-  Astro.response.headers.set(
-    'Cache-Control',
-    'private, no-cache, no-store, must-revalidate',
-  );
-}
 
 const pageTitle =
   preview?.title ??
