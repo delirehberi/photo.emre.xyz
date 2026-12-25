@@ -54,7 +54,7 @@ describe('PhotoCard Component', () => {
       <PhotoCard photo={mockPhoto} forceLoadingState={true} />,
     );
 
-    expect(html).toContain('Loading photo');
+    expect(html).toContain('Fotoğraf yükleniyor');
     expect(html).toContain('opacity-0');
   });
 

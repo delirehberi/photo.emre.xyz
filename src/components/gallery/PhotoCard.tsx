@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Maximize2, AlertCircle, RefreshCw, Users, Camera } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getThumbnailUrl } from '@/lib/media';
+import { useI18n } from '@/lib/i18n/context';
 
 export interface PhotoCardProps {
   photo: PhotoMetadata;
@@ -24,6 +25,7 @@ export const PhotoCard = memo(function PhotoCard({
   forceLoadingState = false,
   forceErrorState = false,
 }: PhotoCardProps) {
+  const { t } = useI18n();
   const [imageState, setImageState] = useState<'loading' | 'loaded' | 'error'>(
     forceLoadingState ? 'loading' : forceErrorState ? 'error' : 'loading',
   );
@@ -72,6 +74,10 @@ export const PhotoCard = memo(function PhotoCard({
     }
   }, [displayUrl, forceLoadingState, forceErrorState]);
 
+  const fallbackName = t.photoCard.photoFallbackNamed.replace(
+    '{id}',
+    photo.sha256.slice(0, 8),
+  );
   const aspectRatio = photo.dimensions.aspectRatio || 1.5;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -99,9 +105,7 @@ export const PhotoCard = memo(function PhotoCard({
     <div
       role="button"
       tabIndex={0}
-      aria-label={
-        photo.summary || photo.alt || `Photo ${photo.sha256.slice(0, 8)}`
-      }
+      aria-label={photo.summary || photo.alt || fallbackName}
       onClick={() => onClick?.(photo)}
       onKeyDown={handleKeyDown}
       className={cn(
@@ -116,7 +120,7 @@ export const PhotoCard = memo(function PhotoCard({
       {!isActuallyLoaded && !isActuallyError && (
         <div
           className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-stone-900 animate-pulse motion-reduce:animate-none text-stone-500"
-          aria-label="Loading photo"
+          aria-label={t.photoCard.loadingLabel}
         >
           <Camera className="w-8 h-8 stroke-1 text-stone-700 animate-bounce motion-reduce:animate-none mb-2" />
           <span className="text-[11px] font-mono text-stone-500">
@@ -130,7 +134,7 @@ export const PhotoCard = memo(function PhotoCard({
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-4 bg-stone-900 text-center text-stone-300">
           <AlertCircle className="w-7 h-7 text-rose-500 mb-2" />
           <p className="text-xs font-semibold text-stone-200 mb-1">
-            Görsel Yüklenemedi
+            {t.photoCard.loadFailed}
           </p>
           <p className="text-[10px] text-stone-500 max-w-[180px] truncate mb-3 font-mono">
             SHA: {photo.sha256.slice(0, 16)}...
@@ -141,7 +145,7 @@ export const PhotoCard = memo(function PhotoCard({
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-stone-800 hover:bg-stone-700 text-xs font-mono text-stone-200 transition-colors cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
-            Tekrar Dene
+            {t.photoCard.retry}
           </button>
         </div>
       )}
@@ -151,9 +155,7 @@ export const PhotoCard = memo(function PhotoCard({
         <img
           ref={handleImageRef}
           src={displayUrl}
-          alt={
-            photo.alt || photo.summary || `Photo ${photo.sha256.slice(0, 8)}`
-          }
+          alt={photo.alt || photo.summary || fallbackName}
           loading={priority ? 'eager' : 'lazy'}
           decoding="async"
           onLoad={() => setImageState('loaded')}
@@ -173,7 +175,7 @@ export const PhotoCard = memo(function PhotoCard({
             className="shadow-sm backdrop-blur-xs bg-indigo-950/80 border-indigo-500/40 text-indigo-200 text-[10px] py-0.5 px-2 font-mono uppercase tracking-wider"
           >
             <Users className="w-3 h-3 mr-1 text-indigo-400" />
-            Topluluk
+            {t.photoCard.community}
           </Badge>
         ) : (
           <span />
@@ -201,7 +203,7 @@ export const PhotoCard = memo(function PhotoCard({
         <div className="flex items-end justify-between gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-white truncate">
-              {photo.summary || photo.alt || 'Fotoğraf'}
+              {photo.summary || photo.alt || t.photoCard.photoFallback}
             </p>
             <p className="text-[10px] font-mono text-stone-300 mt-0.5">
               {photo.dimensions.width} &times; {photo.dimensions.height}

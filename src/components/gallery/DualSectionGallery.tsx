@@ -415,7 +415,7 @@ function DualSectionGalleryContent({
       <div
         className="w-full space-y-8 animate-pulse"
         aria-busy="true"
-        aria-label="Etkinlik albümü rölelerden yükleniyor"
+        aria-label={t.album.loadingAlbumLabel}
       >
         <div>
           <div className="h-4 w-36 bg-zinc-200 rounded-md" />
@@ -477,7 +477,7 @@ function DualSectionGalleryContent({
             className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {t.album.backToEvents || 'Tüm Etkinliklere Dön'}
+            {t.album.backToEvents}
           </a>
         </div>
 
@@ -487,14 +487,10 @@ function DualSectionGalleryContent({
           </div>
           <div className="space-y-2">
             <h2 className="text-xl font-bold text-zinc-900 tracking-tight">
-              {locale === 'en'
-                ? 'Album Not Found'
-                : 'Etkinlik Albümü Bulunamadı'}
+              {t.album.notFoundTitle}
             </h2>
             <p className="mx-auto max-w-md text-xs text-zinc-500 leading-relaxed">
-              {locale === 'en'
-                ? 'The requested Nostr event album could not be resolved from the connected relays. It may not exist or the author may have published it to different relays.'
-                : 'İstenen Nostr etkinlik albümü bağlı rölelerde bulunamadı. Etkinlik silinmiş olabilir veya farklı rölelere yayınlanmış olabilir.'}
+              {t.album.notFoundDesc}
             </p>
           </div>
 
@@ -506,13 +502,13 @@ function DualSectionGalleryContent({
               className="gap-2 text-xs border-zinc-200"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>{locale === 'en' ? 'Retry Relays' : 'Yeniden Dene'}</span>
+              <span>{t.album.retryRelays}</span>
             </Button>
             <a
               href={getLocalizedPath('/events', locale)}
               className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-xs font-semibold transition-colors bg-zinc-900 text-zinc-50 hover:bg-zinc-800 h-8 px-3 shadow-xs"
             >
-              {locale === 'en' ? 'Browse All Events' : 'Tüm Etkinlikleri Gör'}
+              {t.album.browseAllEvents}
             </a>
           </div>
         </div>
@@ -590,7 +586,12 @@ function DualSectionGalleryContent({
               )}
               <span className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-500">
                 <Layers className="w-3.5 h-3.5" />
-                {official.length + community.length} Fotoğraf
+                {t.album.photoCount.replace(
+                  '{count}',
+                  new Intl.NumberFormat(
+                    locale === 'en' ? 'en-US' : 'tr-TR',
+                  ).format(official.length + community.length),
+                )}
               </span>
             </div>
           </div>
@@ -602,21 +603,19 @@ function DualSectionGalleryContent({
               size="default"
               onClick={handleCopyNaddr}
               className="gap-2 border-zinc-200 text-zinc-700 hover:bg-zinc-100 shadow-xs text-xs font-semibold"
-              title="Nostr Paylaş / Copy naddr"
+              title={t.album.shareNaddrTitle}
             >
               {copied ? (
                 <>
                   <Check className="w-4 h-4 text-emerald-600" />
                   <span className="text-emerald-700">
-                    {locale === 'en' ? 'Copied naddr!' : 'naddr Kopyalandı!'}
+                    {t.album.naddrCopied}
                   </span>
                 </>
               ) : (
                 <>
                   <Share2 className="w-4 h-4 text-amber-500" />
-                  <span>
-                    {locale === 'en' ? 'Share naddr' : 'Nostr Paylaş (naddr)'}
-                  </span>
+                  <span>{t.album.shareNaddr}</span>
                 </>
               )}
             </Button>
@@ -633,7 +632,7 @@ function DualSectionGalleryContent({
                   <>
                     <Check className="w-4 h-4 text-emerald-600" />
                     <span className="text-emerald-700 font-semibold">
-                      {locale === 'en' ? 'In Calendar List' : 'Listeme Eklendi'}
+                      {t.album.inCalendarList}
                     </span>
                   </>
                 ) : (
@@ -641,12 +640,8 @@ function DualSectionGalleryContent({
                     <ListPlus className="w-4 h-4 text-amber-500" />
                     <span>
                       {isAddingToList
-                        ? locale === 'en'
-                          ? 'Adding...'
-                          : 'Ekleniyor...'
-                        : locale === 'en'
-                          ? 'Add to Calendar'
-                          : 'Listeme Ekle'}
+                        ? t.album.addingToCalendar
+                        : t.album.addToCalendar}
                     </span>
                   </>
                 )}
@@ -662,12 +657,12 @@ function DualSectionGalleryContent({
               {isOrganizer ? (
                 <>
                   <ShieldCheck className="w-4 h-4 text-amber-400" />
-                  <span>Resmi Fotoğraf Ekle</span>
+                  <span>{t.album.addOfficialPhoto}</span>
                 </>
               ) : (
                 <>
                   <UploadCloud className="w-4 h-4 text-amber-400" />
-                  <span>Fotoğraf Yükle</span>
+                  <span>{t.album.uploadPhoto}</span>
                 </>
               )}
             </Button>
@@ -693,7 +688,7 @@ function DualSectionGalleryContent({
             )}
             <div>
               <span className="text-zinc-400 block text-[11px]">
-                {t.album.organizedBy || 'Düzenleyen Organizasyon:'}
+                {t.album.organizedBy}
               </span>
               <span className="font-semibold text-zinc-900 group-hover:text-amber-600 transition-colors">
                 {organizerProfile?.displayName ||
@@ -712,9 +707,7 @@ function DualSectionGalleryContent({
             href={getLocalizedPath(`/org/${currentAlbum.pubkey}`, locale)}
             className="text-xs text-zinc-500 hover:text-zinc-900 font-medium hidden sm:inline-flex items-center gap-1"
           >
-            {locale === 'en'
-              ? 'View Organization Profile →'
-              : 'Organizasyon Profilini Gör →'}
+            {t.album.viewOrgProfile}
           </a>
         </div>
       </div>

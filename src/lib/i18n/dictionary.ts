@@ -57,6 +57,14 @@ export interface Dictionary {
     noEventsDesc: string;
     createEventCta: string;
     backToAllEvents: string;
+    curated: string;
+    curatedTitle: string;
+    curatedDesc: string;
+    refreshRelays: string;
+    refreshingRelays: string;
+    refreshRelaysTitle: string;
+    showOlder: string;
+    loadingOlder: string;
   };
   org: {
     verifiedOrg: string;
@@ -301,6 +309,21 @@ export interface Dictionary {
     officialDesc: string;
     communityDesc: string;
     downloadHighRes: string;
+    loadingAlbumLabel: string;
+    notFoundTitle: string;
+    notFoundDesc: string;
+    retryRelays: string;
+    browseAllEvents: string;
+    photoCount: string;
+    shareNaddrTitle: string;
+    naddrCopied: string;
+    shareNaddr: string;
+    inCalendarList: string;
+    addToCalendar: string;
+    addingToCalendar: string;
+    addOfficialPhoto: string;
+    uploadPhoto: string;
+    viewOrgProfile: string;
   };
   auth: {
     modalTitle: string;
@@ -461,6 +484,14 @@ export interface Dictionary {
     openSourceDesc: string;
     policy: string;
     deleteRequest: string;
+  };
+  photoCard: {
+    loadingLabel: string;
+    loadFailed: string;
+    retry: string;
+    community: string;
+    photoFallback: string;
+    photoFallbackNamed: string;
   };
   common: {
     loading: string;

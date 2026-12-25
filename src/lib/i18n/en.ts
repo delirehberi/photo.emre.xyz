@@ -65,6 +65,15 @@ export const enDictionary: Dictionary = {
       'There are no event albums published on the Nostr network yet. Be the first to create an album for your community or organization.',
     createEventCta: 'Create Event Album',
     backToAllEvents: 'Back to All Events',
+    curated: 'Curated',
+    curatedTitle: 'Phoem Curated Events',
+    curatedDesc:
+      'Highlighted photo albums curated on the decentralized network.',
+    refreshRelays: 'Refresh Relays',
+    refreshingRelays: 'Checking relays...',
+    refreshRelaysTitle: 'Refresh events from relays',
+    showOlder: 'Show older events',
+    loadingOlder: 'Loading older events...',
   },
   org: {
     verifiedOrg: 'Verified Organisation',
@@ -350,6 +359,22 @@ export const enDictionary: Dictionary = {
     communityDesc:
       'Moments captured and shared by attendees who participated in the event.',
     downloadHighRes: 'Download',
+    loadingAlbumLabel: 'Loading event album from relays',
+    notFoundTitle: 'Album Not Found',
+    notFoundDesc:
+      'The requested Nostr event album could not be resolved from the connected relays. It may not exist or the author may have published it to different relays.',
+    retryRelays: 'Retry Relays',
+    browseAllEvents: 'Browse All Events',
+    photoCount: '{count} Photos',
+    shareNaddrTitle: 'Share on Nostr / Copy naddr',
+    naddrCopied: 'Copied naddr!',
+    shareNaddr: 'Share naddr',
+    inCalendarList: 'In Calendar List',
+    addToCalendar: 'Add to Calendar',
+    addingToCalendar: 'Adding...',
+    addOfficialPhoto: 'Add Official Photo',
+    uploadPhoto: 'Upload Photo',
+    viewOrgProfile: 'View Organization Profile →',
   },
   auth: {
     modalTitle: 'Connect with Nostr Account',
@@ -533,6 +558,14 @@ export const enDictionary: Dictionary = {
       'Open-source, sovereign, and censorship-resistant community photo album platform.',
     policy: 'Privacy & Photo Policy',
     deleteRequest: 'Photo Removal Request',
+  },
+  photoCard: {
+    loadingLabel: 'Loading photo',
+    loadFailed: 'Image failed to load',
+    retry: 'Try Again',
+    community: 'Community',
+    photoFallback: 'Photo',
+    photoFallbackNamed: 'Photo {id}',
   },
   common: {
     loading: 'Loading...',

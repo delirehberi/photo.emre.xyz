@@ -39,22 +39,14 @@ interface EventsGridProps {
 }
 
 function ShowOlderButton({
-  locale,
   isLoading,
   onShowOlder,
 }: {
-  locale: Locale;
   isLoading: boolean;
   onShowOlder: () => void;
 }) {
-  const label =
-    locale === 'en'
-      ? isLoading
-        ? 'Loading older events...'
-        : 'Show older events'
-      : isLoading
-        ? 'Eski etkinlikler yükleniyor...'
-        : 'Daha eski etkinlikleri göster';
+  const { t } = useI18n();
+  const label = isLoading ? t.events.loadingOlder : t.events.showOlder;
 
   return (
     <Button
@@ -255,7 +247,7 @@ function EventsGridContent({
             asChild
             className="gap-2 shadow-xs"
           >
-            <a href="/events/create">
+            <a href={getLocalizedPath('/events/create', locale)}>
               <span>{t.events.createEventCta}</span>
               <ArrowRight className="h-4 w-4" />
             </a>
@@ -273,17 +265,12 @@ function EventsGridContent({
             />
             <span>
               {isRefreshing
-                ? locale === 'en'
-                  ? 'Checking relays...'
-                  : 'Röleler taranıyor...'
-                : locale === 'en'
-                  ? 'Refresh Relays'
-                  : 'Yenile'}
+                ? t.events.refreshingRelays
+                : t.events.refreshRelays}
             </span>
           </Button>
           {olderCursor && (
             <ShowOlderButton
-              locale={locale}
               isLoading={isLoadingOlder}
               onShowOlder={handleShowOlder}
             />
@@ -335,11 +322,7 @@ function EventsGridContent({
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="h-9 px-2.5 text-xs text-zinc-600 border-zinc-200 hover:bg-zinc-100 hover:text-zinc-900 shadow-xs cursor-pointer"
-            title={
-              locale === 'en'
-                ? 'Refresh events from relays'
-                : 'Rölelerden güncel etkinlikleri çek'
-            }
+            title={t.events.refreshRelaysTitle}
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-amber-600' : ''}`}
@@ -352,7 +335,7 @@ function EventsGridContent({
             asChild
             className="h-9 gap-1.5 text-xs font-semibold shadow-xs"
           >
-            <a href="/events/create">
+            <a href={getLocalizedPath('/events/create', locale)}>
               <Calendar className="h-3.5 w-3.5 text-amber-400" />
               <span>{t.events.createEventCta}</span>
             </a>
@@ -380,12 +363,10 @@ function EventsGridContent({
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-extrabold text-zinc-900 tracking-tight">
-                    {locale === 'en' ? 'Phoem Curated Events' : 'Phoem Seçkisi'}
+                    {t.events.curatedTitle}
                   </h3>
                   <p className="text-xs text-zinc-500">
-                    {locale === 'en'
-                      ? 'Highlighted photo albums curated on the decentralized network.'
-                      : 'Merkeziyetsiz ağ üzerinde öne çıkarılan etkinlik fotoğraf albümleri.'}
+                    {t.events.curatedDesc}
                   </p>
                 </div>
               </div>
@@ -393,7 +374,7 @@ function EventsGridContent({
                 variant="official"
                 className="text-xs px-2.5 py-1 w-fit bg-amber-600 text-white"
               >
-                {curatedList.length} {locale === 'en' ? 'Curated' : 'Seçki'}
+                {curatedList.length} {t.events.curated}
               </Badge>
             </div>
 
@@ -443,7 +424,7 @@ function EventsGridContent({
                           className="text-[10px] gap-1 px-1.5 py-0 bg-amber-600 text-white"
                         >
                           <Sparkles className="h-2.5 w-2.5" />
-                          <span>{locale === 'en' ? 'Curated' : 'Seçki'}</span>
+                          <span>{t.events.curated}</span>
                         </Badge>
                       </div>
                     </div>
@@ -562,7 +543,7 @@ function EventsGridContent({
                             className="text-[10px] gap-1 px-1.5 py-0 bg-amber-600 text-white"
                           >
                             <Sparkles className="h-2.5 w-2.5" />
-                            <span>{locale === 'en' ? 'Curated' : 'Seçki'}</span>
+                            <span>{t.events.curated}</span>
                           </Badge>
                         )}
                         {item.album.kind === 31923 && (
@@ -650,7 +631,6 @@ function EventsGridContent({
       {olderCursor && (
         <div className="flex justify-center">
           <ShowOlderButton
-            locale={locale}
             isLoading={isLoadingOlder}
             onShowOlder={handleShowOlder}
           />
