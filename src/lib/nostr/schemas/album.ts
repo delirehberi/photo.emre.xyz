@@ -247,3 +247,184 @@ export function createEventAlbumTemplate(params: {
     content: params.description?.trim() || '',
   };
 }
+
+/** Tag names the album edit form rewrites. Everything else is copied through. */
+export const ALBUM_EDIT_FORM_TAG_NAMES = [
+  'd',
+  'title',
+  'name',
+  'summary',
+  'description',
+  'image',
+  'thumb',
+  'start',
+  'end',
+  'location',
+] as const;
+
+const ALBUM_EDIT_FORM_TAG_NAME_SET = new Set<string>(ALBUM_EDIT_FORM_TAG_NAMES);
+
+export interface EventAlbumEditFields {
+  title: string;
+  summary: string;
+  description?: string;
+  coverImage?: string;
+  startDate?: number;
+  endDate?: number;
+  location?: string;
+}
+
+/**
+ * True when the signed-in pubkey is the album author.
+ */
+export function isAlbumOwner(
+  albumPubkey: string | null | undefined,
+  userPubkey: string | null | undefined,
+): boolean {
+  if (!albumPubkey || !userPubkey) return false;
+  return albumPubkey.toLowerCase() === userPubkey.toLowerCase();
+}
+
+/**
+ * True when a newer (or otherwise different) replaceable version appeared.
+ */
+export function albumVersionChanged(
+  loadedEventId: string | null | undefined,
+  latestEventId: string | null | undefined,
+): boolean {
+  if (!loadedEventId || !latestEventId) return false;
+  return loadedEventId !== latestEventId;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * Formats Unix seconds as a local `datetime-local` input value.
+ */
+export function unixSecondsToDatetimeLocal(
+  unixSeconds: number | undefined,
+): string {
+  if (!unixSeconds || unixSeconds <= 0) return '';
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+/**
+ * Parses a `datetime-local` value into Unix seconds.
+ */
+export function datetimeLocalToUnixSeconds(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = new Date(trimmed).getTime();
+  if (Number.isNaN(parsed) || parsed <= 0) return undefined;
+  return Math.floor(parsed / 1000);
+}
+
+function originalDateTagValue(
+  event: NostrEvent,
+  tagName: 'start' | 'end',
+): string | undefined {
+  for (const tag of event.tags) {
+    if (Array.isArray(tag) && tag[0] === tagName && tag[1]) {
+      return tag[1];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Writes start/end in the same shape the loaded event used.
+ * Kind 31922 date-only tags stay YYYY-MM-DD; Unix-second tags stay numeric.
+ */
+export function formatAlbumDateTagValue(
+  unixSeconds: number,
+  originalValue: string | undefined,
+  datetimeLocalValue?: string,
+): string {
+  if (originalValue && !/^\d+$/.test(originalValue.trim())) {
+    if (datetimeLocalValue && datetimeLocalValue.trim().length >= 10) {
+      return datetimeLocalValue.trim().slice(0, 10);
+    }
+    const date = new Date(unixSeconds * 1000);
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  }
+  return unixSeconds.toString();
+}
+
+/**
+ * Builds a replacement album event: same kind and `d` tag, updated form fields,
+ * and every tag the form does not manage copied from the loaded event.
+ */
+export function createUpdatedEventAlbumTemplate(
+  existing: NostrEvent,
+  fields: EventAlbumEditFields,
+  options?: {
+    startDateLocal?: string;
+    endDateLocal?: string;
+  },
+): EventTemplate {
+  const parsed = parseEventAlbum(existing);
+  const title = fields.title.trim();
+  if (!title) {
+    throw new Error('Title is required to update an Event Album');
+  }
+
+  const summary = fields.summary.trim() || title;
+  const tags: string[][] = [
+    ['d', parsed.dTag],
+    ['title', title],
+    ['summary', summary],
+  ];
+
+  const coverImage = fields.coverImage?.trim();
+  if (coverImage) {
+    const cleanCover = sanitizeUrl(coverImage);
+    if (!cleanCover) {
+      throw new Error('Cover image must be an http(s) URL');
+    }
+    tags.push(['image', cleanCover]);
+  }
+
+  if (fields.startDate && fields.startDate > 0) {
+    tags.push([
+      'start',
+      formatAlbumDateTagValue(
+        fields.startDate,
+        originalDateTagValue(existing, 'start'),
+        options?.startDateLocal,
+      ),
+    ]);
+  }
+
+  if (fields.endDate && fields.endDate > 0) {
+    tags.push([
+      'end',
+      formatAlbumDateTagValue(
+        fields.endDate,
+        originalDateTagValue(existing, 'end'),
+        options?.endDateLocal,
+      ),
+    ]);
+  }
+
+  if (fields.location?.trim()) {
+    tags.push(['location', fields.location.trim()]);
+  }
+
+  for (const tag of existing.tags) {
+    if (!Array.isArray(tag) || tag.length === 0) continue;
+    const tagName = tag[0];
+    if (!tagName || ALBUM_EDIT_FORM_TAG_NAME_SET.has(tagName)) continue;
+    tags.push([...tag]);
+  }
+
+  return {
+    kind: existing.kind,
+    created_at: Math.floor(Date.now() / 1000),
+    tags,
+    content: fields.description?.trim() || '',
+  };
+}

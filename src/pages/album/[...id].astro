@@ -2,6 +2,8 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import Header from '@/components/Header.astro';
 import { DualSectionGallery } from '@/components/gallery/DualSectionGallery';
+import { EventAlbumEditPage } from '@/components/events/EventAlbumEditPage';
+import { AlbumOwnerEditLink } from '@/components/events/AlbumOwnerEditLink';
 import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '@/lib/nostr/config';
 import { parseEventAlbum } from '@/lib/nostr/schemas/album';
@@ -17,6 +19,7 @@ import type {
   EventAlbum,
   PhotoMetadata,
   OrganizationProfile,
+  NostrEvent,
 } from '@/lib/nostr/types';
 import { getLocaleFromUrl } from '@/lib/i18n/context';
 
@@ -25,8 +28,10 @@ export const prerender = false;
 const locale = getLocaleFromUrl(Astro.url);
 const { id } = Astro.params;
 const photoParam = Astro.url.searchParams.get('photo');
+const editMode = Astro.url.searchParams.get('edit') === '1';
 
 let album: EventAlbum | null = null;
+let albumEvent: NostrEvent | null = null;
 let officialPhotos: PhotoMetadata[] = [];
 let communityPhotos: PhotoMetadata[] = [];
 let organizerProfile: OrganizationProfile | null = null;
@@ -42,12 +47,17 @@ if (id) {
     }
 
     const pool = getSharedRelayPool();
-    const albumEvent = await pool.queryOne(targetRelays, resolved.filter, {
-      timeoutMs: 2500,
-    });
+    const loadedAlbumEvent = await pool.queryOne(
+      targetRelays,
+      resolved.filter,
+      {
+        timeoutMs: 2500,
+      },
+    );
 
-    if (albumEvent) {
-      album = parseEventAlbum(albumEvent);
+    if (loadedAlbumEvent) {
+      albumEvent = loadedAlbumEvent;
+      album = parseEventAlbum(loadedAlbumEvent);
 
       // Fetch Kind 1063 & Kind 20 photos referencing this coordinate
       const photoEvents = await pool.queryEvents(
@@ -102,11 +112,16 @@ if (id) {
   }
 }
 
-if (album) {
+if (album && !editMode) {
   // Edge caching with SWR for valid resolved live albums
   Astro.response.headers.set(
     'Cache-Control',
     'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+  );
+} else if (editMode) {
+  Astro.response.headers.set(
+    'Cache-Control',
+    'private, no-cache, no-store, must-revalidate',
   );
 } else {
   // Never cache unresolved/cold relay states to prevent CDN cache poisoning
@@ -182,16 +197,36 @@ if (organizerProfile) {
   <Header slot="header" />
 
   <main class="container mx-auto px-4 sm:px-6 py-8 sm:py-12 max-w-7xl">
-    <DualSectionGallery
-      client:load
-      album={album}
-      officialPhotos={officialPhotos}
-      communityPhotos={communityPhotos}
-      organizerProfile={organizerProfile}
-      initialPhotoHash={photoParam}
-      initialLocale={locale}
-      initialLoading={!album}
-      targetId={id}
-    />
+    {
+      editMode ? (
+        <EventAlbumEditPage
+          client:load
+          targetId={id}
+          initialLocale={locale}
+          initialEvent={albumEvent}
+          initialPhotos={[...officialPhotos, ...communityPhotos]}
+        />
+      ) : (
+        <>
+          <AlbumOwnerEditLink
+            client:load
+            album={album}
+            albumPath={Astro.url.pathname}
+            initialLocale={locale}
+          />
+          <DualSectionGallery
+            client:load
+            album={album}
+            officialPhotos={officialPhotos}
+            communityPhotos={communityPhotos}
+            organizerProfile={organizerProfile}
+            initialPhotoHash={photoParam}
+            initialLocale={locale}
+            initialLoading={!album}
+            targetId={id}
+          />
+        </>
+      )
+    }
   </main>
 </BaseLayout>
