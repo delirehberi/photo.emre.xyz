@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { generateSecretKey, finalizeEvent, verifyEvent } from 'nostr-tools/pure';
+import {
+  generateSecretKey,
+  finalizeEvent,
+  verifyEvent,
+} from 'nostr-tools/pure';
 import type { SimplePool } from 'nostr-tools/pool';
 import { RelayPoolManager, getSharedRelayPool } from '../../src/lib/nostr/pool';
 import { DEFAULT_RELAYS, PRIMARY_RELAY } from '../../src/lib/nostr/config';
@@ -100,7 +104,10 @@ describe('RelayPoolManager', () => {
 
     // Spreading copies the symbol-keyed marker onto the forged object,
     // so nostr-tools would accept it without re-checking the content.
-    const forgedEvent: NostrEvent = { ...validEvent, content: 'Forged content' };
+    const forgedEvent: NostrEvent = {
+      ...validEvent,
+      content: 'Forged content',
+    };
     expect(verifyEvent(forgedEvent)).toBe(true);
 
     vi.mocked(mockSimplePool.querySync).mockResolvedValue([forgedEvent]);
@@ -127,7 +134,10 @@ describe('RelayPoolManager', () => {
     );
     expect(verifyEvent(validEvent)).toBe(true);
 
-    const forgedEvent: NostrEvent = { ...validEvent, content: 'Forged content' };
+    const forgedEvent: NostrEvent = {
+      ...validEvent,
+      content: 'Forged content',
+    };
     expect(verifyEvent(forgedEvent)).toBe(true);
 
     vi.mocked(mockSimplePool.get).mockResolvedValue(forgedEvent);
@@ -242,10 +252,10 @@ describe('RelayPoolManager', () => {
   it('uses subscribe in queryOne to resolve first matching event immediately and close subscription', async () => {
     const event = finalizeEvent(
       {
-        kind: 0,
+        kind: 1,
         created_at: 1000,
         tags: [],
-        content: JSON.stringify({ name: 'emre' }),
+        content: 'first match',
       },
       secretKey,
     );
@@ -260,12 +270,177 @@ describe('RelayPoolManager', () => {
     } as unknown as SimplePool;
 
     const manager = new RelayPoolManager(poolWithSubscribe);
-    const result = await manager.queryOne(['wss://relay.emre.xyz'], {
-      kinds: [0],
-    });
+    const result = await manager.queryOne(
+      ['wss://relay.emre.xyz'],
+      { ids: [event.id] },
+      { useCacheRelay: false },
+    );
 
     expect(result).not.toBeNull();
     expect(result?.id).toBe(event.id);
+    expect(mockCloser.close).toHaveBeenCalled();
+  });
+
+  it('queryOne returns the newer replaceable event from a slower relay', async () => {
+    const older = finalizeEvent(
+      {
+        kind: 0,
+        created_at: 1000,
+        tags: [],
+        content: JSON.stringify({ name: 'old-profile' }),
+      },
+      secretKey,
+    );
+    const newer = finalizeEvent(
+      {
+        kind: 0,
+        created_at: 2000,
+        tags: [],
+        content: JSON.stringify({ name: 'new-profile' }),
+      },
+      secretKey,
+    );
+
+    const mockCloser = { close: vi.fn() };
+    const poolWithSubscribeEose = {
+      ...mockSimplePool,
+      subscribeEose: vi.fn().mockImplementation((_relays, _filter, params) => {
+        params.onevent(older);
+        setTimeout(() => {
+          params.onevent(newer);
+          params.onclose?.();
+        }, 20);
+        return mockCloser;
+      }),
+    } as unknown as SimplePool;
+
+    const manager = new RelayPoolManager(poolWithSubscribeEose);
+    const result = await manager.queryOne(
+      ['wss://fast-relay.example', 'wss://slow-relay.example'],
+      { kinds: [0] },
+      { timeoutMs: 200, useCacheRelay: false },
+    );
+
+    expect(result).not.toBeNull();
+    expect(result?.id).toBe(newer.id);
+    expect(mockCloser.close).toHaveBeenCalled();
+  });
+
+  it('queryOne keeps the lowest id when replaceable events share created_at', async () => {
+    const first = finalizeEvent(
+      {
+        kind: 31922,
+        created_at: 1500,
+        tags: [['d', 'album-1']],
+        content: 'version-a',
+      },
+      secretKey,
+    );
+    const second = finalizeEvent(
+      {
+        kind: 31922,
+        created_at: 1500,
+        tags: [['d', 'album-1']],
+        content: 'version-b',
+      },
+      secretKey,
+    );
+    const expected = first.id < second.id ? first : second;
+
+    const mockCloser = { close: vi.fn() };
+    const poolWithSubscribeEose = {
+      ...mockSimplePool,
+      subscribeEose: vi.fn().mockImplementation((_relays, _filter, params) => {
+        params.onevent(first);
+        params.onevent(second);
+        params.onclose?.();
+        return mockCloser;
+      }),
+    } as unknown as SimplePool;
+
+    const manager = new RelayPoolManager(poolWithSubscribeEose);
+    const result = await manager.queryOne(
+      ['wss://relay.emre.xyz'],
+      { kinds: [31922], '#d': ['album-1'] },
+      { timeoutMs: 200, useCacheRelay: false },
+    );
+
+    expect(result?.id).toBe(expected.id);
+  });
+
+  it('queryOne does not wait past the timeout when one relay is dead', async () => {
+    const event = finalizeEvent(
+      {
+        kind: 31923,
+        created_at: 1800,
+        tags: [['d', 'album-live']],
+        content: 'live album',
+      },
+      secretKey,
+    );
+
+    const mockCloser = { close: vi.fn() };
+    const poolWithSubscribeEose = {
+      ...mockSimplePool,
+      subscribeEose: vi.fn().mockImplementation((_relays, _filter, params) => {
+        params.onevent(event);
+        // Dead relay never sends EOSE, so onclose is never called.
+        return mockCloser;
+      }),
+    } as unknown as SimplePool;
+
+    const manager = new RelayPoolManager(poolWithSubscribeEose);
+    const started = Date.now();
+    const result = await manager.queryOne(
+      ['wss://live-relay.example', 'wss://dead-relay.example'],
+      { kinds: [31923], '#d': ['album-live'] },
+      { timeoutMs: 50, useCacheRelay: false },
+    );
+    const elapsed = Date.now() - started;
+
+    expect(result?.id).toBe(event.id);
+    expect(elapsed).toBeLessThan(500);
+    expect(mockCloser.close).toHaveBeenCalled();
+  });
+
+  it('queryOne still resolves an event ID lookup on the first match', async () => {
+    const first = finalizeEvent(
+      {
+        kind: 31922,
+        created_at: 1000,
+        tags: [['d', 'album-1']],
+        content: 'first version',
+      },
+      secretKey,
+    );
+    const later = finalizeEvent(
+      {
+        kind: 31922,
+        created_at: 2000,
+        tags: [['d', 'album-1']],
+        content: 'later version',
+      },
+      secretKey,
+    );
+
+    const mockCloser = { close: vi.fn() };
+    const poolWithSubscribe = {
+      ...mockSimplePool,
+      subscribe: vi.fn().mockImplementation((_relays, _filter, params) => {
+        params.onevent(first);
+        setTimeout(() => params.onevent(later), 30);
+        return mockCloser;
+      }),
+    } as unknown as SimplePool;
+
+    const manager = new RelayPoolManager(poolWithSubscribe);
+    const result = await manager.queryOne(
+      ['wss://relay.emre.xyz'],
+      { ids: [first.id] },
+      { timeoutMs: 200, useCacheRelay: false },
+    );
+
+    expect(result?.id).toBe(first.id);
     expect(mockCloser.close).toHaveBeenCalled();
   });
 });
