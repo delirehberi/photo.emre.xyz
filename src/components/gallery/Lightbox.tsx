@@ -13,6 +13,7 @@ import {
 import { PhotoDeleteDialog } from './PhotoDeleteDialog';
 import { LightboxThumbnails } from './LightboxThumbnails';
 import { PhotoByline } from './PhotoByline';
+import { useSwipe } from './useSwipe';
 import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
   ChevronLeft,
@@ -57,7 +58,6 @@ export function Lightbox({
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isExifOpen, setIsExifOpen] = useState(defaultExifOpen);
   const [copiedHash, setCopiedHash] = useState(false);
-  const [touchStart, setTouchStart] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -151,24 +151,7 @@ export function Lightbox({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, handlePrevious, handleNext, deleteOpen]);
 
-  // Touch swipe support for mobile
-  const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStart(e.targetTouches[0].clientX);
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStart === null) return;
-    const touchEnd = e.changedTouches[0].clientX;
-    const diff = touchStart - touchEnd;
-
-    // Minimum swipe threshold 50px
-    if (diff > 50) {
-      handleNext();
-    } else if (diff < -50) {
-      handlePrevious();
-    }
-    setTouchStart(null);
-  };
+  const swipe = useSwipe(handleNext, handlePrevious);
 
   const handleCopyHash = () => {
     if (!currentPhoto) return;
@@ -224,8 +207,7 @@ export function Lightbox({
         {/* Fullscreen Content */}
         <DialogPrimitive.Content
           className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden outline-none"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
+          {...swipe}
         >
           {/* Top Control Bar */}
           <div className="relative z-30 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/70 px-4 py-3 backdrop-blur-md">
