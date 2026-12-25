@@ -345,4 +345,75 @@ describe('events-data production data fetcher', () => {
       }
     });
   });
+
+  describe('org profiles include both date-based and time-based albums', () => {
+    const springStartSeconds = Date.UTC(2026, 2, 1) / 1000;
+    const summerStartSeconds = Date.UTC(2026, 5, 1, 18) / 1000;
+
+    const dateAlbum: NostrEvent = finalizeEvent(
+      {
+        kind: NOSTR_KINDS.EVENT_ALBUM,
+        created_at: 1770000500,
+        tags: [
+          ['d', 'spring-meetup'],
+          ['title', 'Spring meetup'],
+          ['start', '2026-03-01'],
+          ['t', 'event-album'],
+        ],
+        content: '',
+      },
+      secretKey,
+    );
+
+    const timeAlbum: NostrEvent = finalizeEvent(
+      {
+        kind: NOSTR_KINDS.CALENDAR_EVENT_TIME,
+        created_at: 1770000600,
+        tags: [
+          ['d', 'summer-gala'],
+          ['title', 'Summer gala'],
+          ['start', String(summerStartSeconds)],
+          ['t', 'event-album'],
+        ],
+        content: '',
+      },
+      secretKey,
+    );
+
+    const profileEvent: NostrEvent = finalizeEvent(
+      {
+        kind: NOSTR_KINDS.METADATA,
+        created_at: 1770000000,
+        tags: [],
+        content: JSON.stringify({ name: 'mixed-org' }),
+      },
+      secretKey,
+    );
+
+    it.each([
+      ['date first', [dateAlbum, timeAlbum]],
+      ['time first', [timeAlbum, dateAlbum]],
+    ])(
+      'returns both kinds sorted by start time, newest first (%s)',
+      async (_label, relayOrder) => {
+        vi.spyOn(poolModule, 'getSharedRelayPool').mockReturnValue({
+          queryEvents: vi.fn().mockImplementation((_relays, filter) =>
+            Promise.resolve(
+              relayOrder.filter((event) => filter.kinds.includes(event.kind)),
+            ),
+          ),
+          queryOne: vi.fn().mockResolvedValue(profileEvent),
+        } as unknown as ReturnType<typeof poolModule.getSharedRelayPool>);
+
+        const data = await fetchOrgWithEvents(pubkey);
+
+        expect(data.events.map((event) => event.dTag)).toEqual([
+          'summer-gala',
+          'spring-meetup',
+        ]);
+        expect(data.events[0].startDate).toBe(summerStartSeconds);
+        expect(data.events[1].startDate).toBe(springStartSeconds);
+      },
+    );
+  });
 });

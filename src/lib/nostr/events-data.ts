@@ -358,7 +358,7 @@ export async function fetchOrgWithEvents(pubkey: string): Promise<{
     .queryEvents(
       DEFAULT_RELAYS,
       {
-        kinds: [NOSTR_KINDS.EVENT_ALBUM],
+        kinds: [NOSTR_KINDS.EVENT_ALBUM, NOSTR_KINDS.CALENDAR_EVENT_TIME],
         authors: [pubkey],
       },
       { timeoutMs: 3500 },
