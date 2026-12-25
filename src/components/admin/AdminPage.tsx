@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { AuthProvider, useAuth } from '@/lib/nostr/auth/context';
 import { I18nProvider, useI18n } from '@/lib/i18n/context';
-import type { Locale } from '@/lib/i18n/dictionary';
+import type { Dictionary, Locale } from '@/lib/i18n/dictionary';
 import { AdminGatekeeper } from './AdminGatekeeper';
 import { OrganizationCreator } from './OrganizationCreator';
 import { EventAlbumCreator } from './EventAlbumCreator';
@@ -250,9 +250,11 @@ function formatStat(
 function RelayStatusBadge({
   probe,
   onlineClassName,
+  labels,
 }: {
   probe: EndpointProbe | undefined;
   onlineClassName: string;
+  labels: Dictionary['admin'];
 }) {
   if (probe === undefined) {
     return (
@@ -260,7 +262,7 @@ function RelayStatusBadge({
         variant="secondary"
         className="text-[10px] px-1.5 py-0.5 text-zinc-500"
       >
-        Ölçülüyor…
+        {labels.measuring}
       </Badge>
     );
   }
@@ -270,15 +272,15 @@ function RelayStatusBadge({
         variant="secondary"
         className="text-[10px] px-1.5 py-0.5 border-rose-200 bg-rose-50 text-rose-700"
       >
-        Çevrim Dışı
+        {labels.offline}
       </Badge>
     );
   }
   return (
     <Badge variant="official" className={onlineClassName}>
       {probe.latencyMs !== null
-        ? `Çevrim İçi • ${probe.latencyMs}ms`
-        : 'Çevrim İçi'}
+        ? labels.onlineWithLatency.replace('{ms}', String(probe.latencyMs))
+        : labels.online}
     </Badge>
   );
 }
@@ -288,7 +290,7 @@ type AdminTab =
 
 function AdminDashboardContent() {
   const { user, logout, signer } = useAuth();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copiedNpub, setCopiedNpub] = useState(false);
@@ -338,12 +340,18 @@ function AdminDashboardContent() {
       });
       setPurgeStatus({
         tone: 'success',
-        text: `Ana sayfa ve etkinlik listeleri temizlendi (${result.purgedCount} adres).`,
+        text: t.admin.purgeSuccess.replace(
+          '{count}',
+          String(result.purgedCount),
+        ),
       });
     } catch (err: unknown) {
       setPurgeStatus({
         tone: 'error',
-        text: `Önbellek temizlenemedi: ${err instanceof Error ? err.message : String(err)}`,
+        text: t.admin.purgeFailed.replace(
+          '{message}',
+          err instanceof Error ? err.message : String(err),
+        ),
       });
     } finally {
       setPurgingCache(false);
@@ -357,23 +365,23 @@ function AdminDashboardContent() {
   }[] = [
     {
       id: 'dashboard',
-      label: t.admin.menuDashboard || 'Gösterge Paneli',
+      label: t.admin.menuDashboard,
       icon: LayoutDashboard,
     },
     {
       id: 'add-org',
-      label: t.admin.menuAddOrg || 'Organizasyon Ekle',
+      label: t.admin.menuAddOrg,
       icon: Building2,
     },
     {
       id: 'create-event',
-      label: t.admin.menuCreateEvent || 'Etkinlik / Albüm Oluştur',
+      label: t.admin.menuCreateEvent,
       icon: Calendar,
     },
-    { id: 'profile', label: t.admin.menuProfile || 'Profilim', icon: User },
+    { id: 'profile', label: t.admin.menuProfile, icon: User },
     {
       id: 'settings',
-      label: t.admin.menuSettings || 'Ayarlar',
+      label: t.admin.menuSettings,
       icon: Settings,
     },
   ];
@@ -387,14 +395,15 @@ function AdminDashboardContent() {
             <LayoutDashboard className="h-4 w-4" />
           </div>
           <span className="text-sm font-bold text-zinc-900">
-            Yönetim Menüsü
+            {t.admin.mobileMenuTitle}
           </span>
         </div>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           className="p-1.5 rounded-lg text-zinc-600 hover:bg-zinc-200"
-          aria-label="Toggle Menu"
+          aria-label={t.admin.toggleMenu}
+          aria-expanded={mobileMenuOpen}
         >
           {mobileMenuOpen ? (
             <X className="h-5 w-5" />
@@ -418,7 +427,7 @@ function AdminDashboardContent() {
             </div>
             <div>
               <h2 className="text-sm font-bold text-zinc-900">
-                Yönetim Paneli
+                {t.admin.title}
               </h2>
               <span className="text-[11px] text-zinc-500 font-mono">
                 photo.emre.xyz
@@ -460,7 +469,7 @@ function AdminDashboardContent() {
           <div className="pt-4 border-t border-zinc-200 mt-6 space-y-3 px-2">
             <div className="space-y-0.5">
               <span className="text-[10px] text-zinc-400 block uppercase tracking-wider font-semibold">
-                Yönetici Kimliği
+                {t.admin.adminIdentity}
               </span>
               <span className="font-mono text-xs text-zinc-700 block truncate">
                 {adminNpub.slice(0, 10)}...{adminNpub.slice(-4)}
@@ -473,7 +482,7 @@ function AdminDashboardContent() {
               className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-zinc-200 bg-white text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Çıkış Yap</span>
+              <span>{t.admin.logout}</span>
             </button>
           </div>
         )}
@@ -487,11 +496,10 @@ function AdminDashboardContent() {
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
               <div>
                 <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
-                  Sistem ve Platform Göstergesi
+                  {t.admin.dashboardTitle}
                 </h1>
                 <p className="text-xs text-zinc-500 mt-1">
-                  photo.emre.xyz ağ düğümleri, röle senkronizasyonu ve etkinlik
-                  metrikleri.
+                  {t.admin.dashboardSubtitle}
                 </p>
               </div>
               <Button
@@ -501,7 +509,7 @@ function AdminDashboardContent() {
                 className="gap-1.5 text-xs border-zinc-200 shrink-0"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                Yenile
+                {t.admin.refresh}
               </Button>
             </div>
 
@@ -510,8 +518,7 @@ function AdminDashboardContent() {
                 role="alert"
                 className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700"
               >
-                Platform istatistikleri yüklenemedi. Yenile ile tekrar
-                deneyebilirsiniz.
+                {t.admin.statsLoadError}
               </div>
             )}
 
@@ -522,21 +529,23 @@ function AdminDashboardContent() {
             >
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50/50 p-5 space-y-2">
                 <div className="flex items-center justify-between text-zinc-500">
-                  <span className="text-xs font-medium">Organizasyonlar</span>
+                  <span className="text-xs font-medium">
+                    {t.admin.statsOrgs}
+                  </span>
                   <Building2 className="h-4 w-4 text-amber-600" />
                 </div>
                 <div className="text-2xl font-extrabold text-zinc-900">
                   {formatStat(stats, (value) => value.totalOrganizers)}
                 </div>
                 <p className="text-[11px] text-zinc-500">
-                  Kayıtlı Nostr profili
+                  {t.admin.orgsCaption}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50/50 p-5 space-y-2">
                 <div className="flex items-center justify-between text-zinc-500">
                   <span className="text-xs font-medium">
-                    Etkinlik Albümleri
+                    {t.admin.statsEvents}
                   </span>
                   <Calendar className="h-4 w-4 text-blue-600" />
                 </div>
@@ -544,21 +553,23 @@ function AdminDashboardContent() {
                   {formatStat(stats, (value) => value.totalAlbums)}
                 </div>
                 <p className="text-[11px] text-zinc-500">
-                  Kind 31922 etkinliği
+                  {t.admin.eventsCaption}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-zinc-200 bg-zinc-50/50 p-5 space-y-2">
                 <div className="flex items-center justify-between text-zinc-500">
                   <span className="text-xs font-medium">
-                    Fotoğraf Varlıkları
+                    {t.admin.statsPhotos}
                   </span>
                   <ImageIcon className="h-4 w-4 text-purple-600" />
                 </div>
                 <div className="text-2xl font-extrabold text-zinc-900">
                   {formatStat(stats, (value) => value.totalPhotos)}
                 </div>
-                <p className="text-[11px] text-zinc-500">NIP-94 içerik kaydı</p>
+                <p className="text-[11px] text-zinc-500">
+                  {t.admin.photosCaption}
+                </p>
               </div>
             </div>
 
@@ -569,12 +580,14 @@ function AdminDashboardContent() {
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
                     <Radio className="h-4 w-4 text-amber-600" />
-                    Röle Ağı Durumu
+                    {t.admin.relayMeshTitle}
                   </h3>
                   <Badge variant="official" className="text-[10px]">
                     {onlineRelayCount === null
-                      ? 'Ölçülüyor…'
-                      : `${onlineRelayCount}/${RELAY_ENDPOINTS.length} Çevrim İçi`}
+                      ? t.admin.measuring
+                      : t.admin.relaysOnline
+                          .replace('{online}', String(onlineRelayCount))
+                          .replace('{total}', String(RELAY_ENDPOINTS.length))}
                   </Badge>
                 </div>
 
@@ -586,14 +599,13 @@ function AdminDashboardContent() {
                         {CACHE_RELAY_URL}
                       </span>
                       <span className="text-[10px] text-indigo-800">
-                        {locale === 'en'
-                          ? 'Read Cache Relay (Aggregated Upstream)'
-                          : 'Okuma Önbellek Rölesi (Toplu Üst Röleler)'}
+                        {t.admin.cacheRelayLabel}
                       </span>
                     </div>
                     <RelayStatusBadge
                       probe={relayProbes?.[CACHE_RELAY_URL]}
                       onlineClassName="text-[10px] px-1.5 py-0.5 bg-indigo-600 text-white"
+                      labels={t.admin}
                     />
                   </div>
 
@@ -604,12 +616,13 @@ function AdminDashboardContent() {
                         {PRIMARY_RELAY}
                       </span>
                       <span className="text-[10px] text-amber-800">
-                        Ana Çapa Rölesi (Yazma Korumalı)
+                        {t.admin.primaryRelayLabel}
                       </span>
                     </div>
                     <RelayStatusBadge
                       probe={relayProbes?.[PRIMARY_RELAY]}
                       onlineClassName="text-[10px] px-1.5 py-0.5"
+                      labels={t.admin}
                     />
                   </div>
 
@@ -624,12 +637,13 @@ function AdminDashboardContent() {
                           {relay}
                         </span>
                         <span className="text-[10px] text-zinc-400">
-                          Genel Açık Röle
+                          {t.admin.publicRelayLabel}
                         </span>
                       </div>
                       <RelayStatusBadge
                         probe={relayProbes?.[relay]}
                         onlineClassName="text-[10px] px-1.5 py-0.5"
+                        labels={t.admin}
                       />
                     </div>
                   ))}
@@ -641,23 +655,27 @@ function AdminDashboardContent() {
                 <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3 shadow-xs">
                   <h3 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
                     <Server className="h-4 w-4 text-emerald-600" />
-                    Blossom Medya Sunucusu
+                    {t.admin.blossomServerTitle}
                   </h3>
                   <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-100 text-xs space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-zinc-500">Uç Nokta:</span>
+                      <span className="text-zinc-500">
+                        {t.admin.endpointLabel}
+                      </span>
                       <code className="font-mono text-zinc-900">
                         https://media.emre.xyz
                       </code>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-zinc-500">Yetkilendirme:</span>
+                      <span className="text-zinc-500">{t.admin.authLabel}</span>
                       <span className="text-zinc-800 font-medium">
                         NIP-98 HTTP Auth
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-zinc-500">Sağlık:</span>
+                      <span className="text-zinc-500">
+                        {t.admin.healthLabel}
+                      </span>
                       <span
                         className={`font-semibold flex items-center gap-1 ${
                           mediaProbe === null
@@ -671,12 +689,15 @@ function AdminDashboardContent() {
                           <Check className="h-3 w-3" />
                         )}
                         {mediaProbe === null
-                          ? 'Ölçülüyor…'
+                          ? t.admin.measuring
                           : mediaProbe.online
                             ? mediaProbe.latencyMs !== null
-                              ? `Erişilebilir • ${mediaProbe.latencyMs}ms`
-                              : 'Erişilebilir'
-                            : 'Erişilemiyor'}
+                              ? t.admin.reachableWithLatency.replace(
+                                  '{ms}',
+                                  String(mediaProbe.latencyMs),
+                                )
+                              : t.admin.reachable
+                            : t.admin.unreachable}
                       </span>
                     </div>
                   </div>
@@ -685,7 +706,7 @@ function AdminDashboardContent() {
                 {/* Quick Actions */}
                 <div className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-3 shadow-xs">
                   <h3 className="text-sm font-bold text-zinc-900">
-                    Hızlı İşlemler
+                    {t.admin.quickActions}
                   </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <Button
@@ -695,7 +716,7 @@ function AdminDashboardContent() {
                       className="text-xs gap-1.5 font-medium"
                     >
                       <PlusCircle className="h-3.5 w-3.5" />
-                      Etkinlik Aç
+                      {t.admin.quickCreateEvent}
                     </Button>
                     <Button
                       variant="outline"
@@ -704,7 +725,7 @@ function AdminDashboardContent() {
                       className="text-xs gap-1.5 border-zinc-200"
                     >
                       <Building2 className="h-3.5 w-3.5 text-zinc-600" />
-                      Org Ekle
+                      {t.admin.quickAddOrg}
                     </Button>
                   </div>
                 </div>
@@ -718,10 +739,10 @@ function AdminDashboardContent() {
           <div className="space-y-6">
             <div>
               <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
-                Organizasyon Ekle
+                {t.admin.menuAddOrg}
               </h1>
               <p className="text-xs text-zinc-500 mt-1">
-                Topluluğunuz için Nostr üzerinde açık Kind 0 profili yayınlayın.
+                {t.admin.addOrgSubtitle}
               </p>
             </div>
             <OrganizationCreator />
@@ -733,11 +754,10 @@ function AdminDashboardContent() {
           <div className="space-y-6">
             <div>
               <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
-                Etkinlik / Albüm Oluştur
+                {t.admin.menuCreateEvent}
               </h1>
               <p className="text-xs text-zinc-500 mt-1">
-                'event-album' etiketli yeni bir Kind 31922 etkinlik takvim
-                albümü yayınlayın.
+                {t.admin.createEventSubtitle}
               </p>
             </div>
             <EventAlbumCreator />
@@ -749,10 +769,10 @@ function AdminDashboardContent() {
           <div className="space-y-6 max-w-2xl">
             <div>
               <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
-                Yönetici Profili
+                {t.admin.profileTitle}
               </h1>
               <p className="text-xs text-zinc-500 mt-1">
-                Bağlı Nostr kimliğiniz ve yönetim yetkileriniz.
+                {t.admin.profileSubtitle}
               </p>
             </div>
 
@@ -776,14 +796,16 @@ function AdminDashboardContent() {
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
-                    <span>{copiedNpub ? 'Kopyalandı' : 'Kopyala'}</span>
+                    <span>
+                      {copiedNpub ? t.admin.copiedLabel : t.admin.copy}
+                    </span>
                   </Button>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <span className="text-zinc-500 font-medium block">
-                  Hex Pubkey:
+                  {t.admin.hexPubkey}
                 </span>
                 <div className="p-2 rounded-lg bg-zinc-50 border border-zinc-200 font-mono text-zinc-700 break-all">
                   {user?.pubkey || ADMIN_PUBKEY}
@@ -793,7 +815,7 @@ function AdminDashboardContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
                   <span className="text-zinc-400 block text-[11px]">
-                    İmzalayıcı Türü
+                    {t.admin.signerType}
                   </span>
                   <span className="font-semibold text-zinc-900 capitalize">
                     {user?.type || 'NIP-07'}
@@ -802,10 +824,10 @@ function AdminDashboardContent() {
 
                 <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1">
                   <span className="text-zinc-400 block text-[11px]">
-                    Yönetici Muafiyeti
+                    {t.admin.adminExemption}
                   </span>
                   <span className="font-semibold text-emerald-600">
-                    Aktif (0 sats ücret)
+                    {t.admin.exemptionActive}
                   </span>
                 </div>
               </div>
@@ -818,11 +840,10 @@ function AdminDashboardContent() {
           <div className="space-y-6 max-w-2xl">
             <div>
               <h1 className="text-2xl font-extrabold text-zinc-900 tracking-tight">
-                Platform Ayarları
+                {t.admin.settingsTitle}
               </h1>
               <p className="text-xs text-zinc-500 mt-1">
-                Röle yapılandırması, Blossom sunucusu ve kenar önbellek
-                yönetimi.
+                {t.admin.settingsSubtitle}
               </p>
             </div>
 
@@ -830,14 +851,9 @@ function AdminDashboardContent() {
             <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs space-y-4 text-xs">
               <div>
                 <h3 className="text-sm font-bold text-zinc-900">
-                  Cloudflare Kenar Önbelleği (SWR)
+                  {t.admin.cacheTitle}
                 </h3>
-                <p className="text-zinc-500 mt-0.5">
-                  Yalnızca ana sayfa ve etkinlik listesi adresleri temizlenir.
-                  Albüm sayfaları, önbellek süresi dolana kadar (en fazla birkaç
-                  dakika) eski kalabilir. Temizlik yalnızca bu isteği alan veri
-                  merkezinde geçerlidir.
-                </p>
+                <p className="text-zinc-500 mt-0.5">{t.admin.cacheDesc}</p>
               </div>
 
               {purgeStatus && (
@@ -863,22 +879,20 @@ function AdminDashboardContent() {
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${purgingCache ? 'animate-spin' : ''}`}
                 />
-                {purgingCache
-                  ? 'Temizleniyor...'
-                  : 'Ana Sayfa ve Etkinlik Listelerini Temizle'}
+                {purgingCache ? t.admin.purging : t.admin.purgeListings}
               </Button>
             </div>
 
             {/* Relay Info */}
             <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs space-y-3 text-xs">
-              <h3 className="text-sm font-bold text-zinc-900">Röle Mimarisi</h3>
+              <h3 className="text-sm font-bold text-zinc-900">
+                {t.admin.relayArchTitle}
+              </h3>
               <p className="text-zinc-500 leading-relaxed">
                 <code className="font-semibold text-zinc-800">
                   {PRIMARY_RELAY}
                 </code>{' '}
-                çapa rölesi yönetici anahtarına özel korumalıdır. Topluluk
-                organizatörleri ise genel açık federasyon rölelerine (Damus,
-                Primal, Nos.lol) doğrudan yazmaktadır.
+                {t.admin.relayArchDesc}
               </p>
             </div>
           </div>
