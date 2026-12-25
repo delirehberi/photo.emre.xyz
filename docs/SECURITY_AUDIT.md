@@ -3,7 +3,7 @@
 > **Audit Date**: 2026-09-06  
 > **Revised**: 2026-12-25 (PHO-28), every claim checked against the code and tests named below  
 > **Scope**: Nostr Protocol Engine, Blossom Media Pipeline, Cloudflare Edge Caching, Authentication Gateways, and SSR Hydration Islands.  
-> **Target**: `photo.emre.xyz` (v0.1.0)
+> **Target**: `photo.emre.xyz` (v0.1.0 for the original audit, v1.0.0 for this revision)
 
 Status key used in this report:
 
@@ -26,7 +26,7 @@ The primary security surfaces audited are:
 5. Edge caching and response headers (`src/middleware.ts`, `src/lib/security/headers.ts`)
 6. Blossom NIP-98 authorization (`src/lib/blossom/auth.ts`)
 
-Three findings from this revision are open. They are listed in section 5: the admin challenge can be replayed inside its time window, the wallet-related bunker URI is stored in plain text, and the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources.
+Three weaknesses are open: signed admin and cache-purge events can be replayed inside their time window, the remote signer (bunker) login URI is stored in plain text, and the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources. One check is also outstanding: the policy that Astro sends in a production build. Section 5 lists all four.
 
 ---
 
@@ -35,7 +35,7 @@ Three findings from this revision are open. They are listed in section 5: the ad
 | Threat Vector | Severity | Vulnerability Description | Mitigation Implemented | Audit Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **Forged Nostr Events** | Critical | Malicious relays or MITM injectors spoofing Kind 0, 31922, or 1063 events. | Schnorr signature check on a clean copy of each event (`toCleanEvent` and `isVerifiedEvent` in `src/lib/nostr/pool.ts`). Failing events are dropped. Tests: `tests/nostr/pool.test.ts`. | **Verified** (section 3.1) |
-| **XSS via User Content** | High | Malicious HTML or JavaScript in album titles, summaries, profile names, or EXIF metadata. | Tag stripping and HTML escaping in `src/lib/nostr/sanitizer.ts`, URL scheme allow-list in `sanitizeUrl`, XML escaping of watermark labels in `escapeXml`. Only one raw-HTML sink exists, and it renders a locally generated QR code. | **Partial** (section 3.5) |
+| **XSS via User Content** | High | Malicious HTML or JavaScript in album titles, summaries, profile names, or EXIF metadata. | Tag stripping and HTML escaping in `src/lib/nostr/sanitizer.ts`, URL scheme allow-list in `sanitizeUrl`, XML escaping of watermark labels in `escapeXml`. Two raw-HTML sinks exist: a locally generated QR code, and a JSON-LD data block that `serializeJsonLd` escapes. | **Partial** (section 3.5) |
 | **Admin Signature Replay Attack** | High | Re-sending a valid admin authorization event to `/api/admin/verify` or `/api/cache/invalidate`. | Signature, kind, URL, method and challenge checks, plus a timestamp window of 120 seconds (`ADMIN_CHALLENGE_TIMEOUT_SECONDS`). The server stores no used nonces, so a replay inside the window is accepted. | **Partial** (section 3.3) |
 | **Private Key (`nsec`) Exposure** | Critical | Memory leaks, accidental logging, or cleartext retention of keys. | Keys are encrypted at rest in browser storage (section 3.4). The reveal modal masks the key by default. | **Partial** (section 3.4, section 3.4.4) |
 | **Clickjacking & MIME Confusion** | Medium | Embedding gallery pages in frames, or MIME sniffing. | `X-Frame-Options: DENY`, `frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` in `SECURITY_HEADERS` (`src/lib/security/headers.ts`), set by `onRequest` in `src/middleware.ts`. | **Verified** (section 4) |
@@ -83,7 +83,7 @@ This section covers two secrets: the private key (nsec or hex secret) used for a
 | :--- | :--- | :--- | :--- |
 | nsec login (hex secret) | `loginWithPrivateKey` in `src/lib/nostr/auth/context.tsx` through `privateKeySession.write` | `sessionStorage`, under `photo_auth_session_sec_encrypted` (`src/lib/security/private-key-session.ts`) | Current tab session. Removed on logout and when switching to another login type. |
 | NWC connection string | `storeNWC` in `src/lib/lightning/nwc.ts` | `localStorage`, under `photo_emre_xyz_nwc_connection` (`NWC_STORAGE_KEY` in `src/lib/lightning/config.ts`) | Persists until the user disconnects, or logs out (`logout` clears it through `clearStoredNWC`). |
-| Bunker URI (NIP-46 login) | `loginWithBunker` in `src/lib/nostr/auth/context.tsx` | `localStorage`, under `photo_auth_bunker_uri`, **in plain text** | Persists until logout. See section 5. |
+| Bunker URI (NIP-46 login) | `loginWithBunker` and `loginWithNip46Signer` in `src/lib/nostr/auth/context.tsx` | `localStorage`, under `photo_auth_bunker_uri`, **in plain text** | Persists until logout. See section 5. |
 
 Both encrypted secrets use `EncryptedSecretStorage` (`src/lib/security/encrypted-storage.ts`). On each read, a legacy plaintext value is re-encrypted and the plaintext copy is removed. If encryption fails, the plaintext is not kept, and the user must sign in again.
 
@@ -111,7 +111,7 @@ Both encrypted secrets use `EncryptedSecretStorage` (`src/lib/security/encrypted
 - **Memory.** Once decrypted, the secret is held in JavaScript memory as a hex string or a `Uint8Array`, and `PrivateKeySigner` keeps the key for the life of the session. JavaScript cannot wipe these values reliably.
 - **Wallet secret exposure.** The NWC connection string is persisted in `localStorage`, so it survives browser restarts until logout or disconnect.
 
-The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/KeypairRevealModal.tsx`) shows a freshly generated nsec as a row of dots until the user presses the reveal toggle. It keeps the nsec in its props and does not write it to browser storage. The copy buttons call `navigator.clipboard.writeText` and do not clear the clipboard afterwards. Keys come from `generateNostrKeypair` in `src/lib/nostr/keys.ts`, which uses `generateSecretKey` from `nostr-tools/pure`. Tests: `tests/nostr/keys.test.ts` ("generates cryptographically valid keypairs with matching pubkey and npub") and `tests/security/security-audit.test.ts` ("generates cryptographically secure 32-byte keys and valid npub/nsec bech32 formats").
+The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/KeypairRevealModal.tsx`) shows a freshly generated nsec as a row of dots until the user presses the reveal toggle. It keeps the nsec in its props and does not write it to browser storage. The copy buttons call `navigator.clipboard.writeText` and do not clear the clipboard afterwards. The backup button (`handleDownloadBackup`) saves the nsec to an unencrypted JSON file, so the user has to protect that file. Keys come from `generateNostrKeypair` in `src/lib/nostr/keys.ts`, which uses `generateSecretKey` from `nostr-tools/pure`. Tests: `tests/nostr/keys.test.ts` ("generates cryptographically valid keypairs with matching pubkey and npub") and `tests/security/security-audit.test.ts` ("generates cryptographically secure 32-byte keys and valid npub/nsec bech32 formats").
 
 - **Finding**: **Corrected**. The original text said the key was masked in a password field, that clipboard operations clear temporary string handles, and that keys are never stored in the browser. The reveal modal uses a masked `span`, not an `input type="password"`. Nothing is cleared from the clipboard. The nsec login secret is stored in `sessionStorage`, but encrypted.
 
@@ -122,7 +122,7 @@ The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/
   - `escapeHtml` replaces `&`, `<`, `>`, `"` and `'`.
   - `sanitizeText` removes anything that looks like a tag with a regular expression, trims the result, and limits its length (2000 characters by default). This is pattern stripping, not an HTML parser. It is not the main defence.
   - `sanitizeUrl` accepts only `http:` and `https:` URLs.
-  - The main defence is that user content is rendered as React text, which React escapes. The one raw-HTML sink, `dangerouslySetInnerHTML` in `src/components/auth/AuthModal.tsx`, renders an SVG from `generateQrSvg` (`src/lib/media/qr.ts`) for the NIP-46 pairing URI, which the app generates itself. No user-controlled markup reaches it.
+  - The main defence is that user content is rendered as React text, which React escapes. There are two raw-HTML sinks. `dangerouslySetInnerHTML` in `src/components/auth/AuthModal.tsx` renders an SVG from `generateQrSvg` (`src/lib/media/qr.ts`) for the NIP-46 pairing URI, which the app generates itself. `set:html` in `src/layouts/BaseLayout.astro` writes the JSON-LD data block, which can contain user-controlled metadata such as event titles. `serializeJsonLd` (`src/lib/security/headers.ts`) escapes every `<`, so that metadata cannot close the script element.
 - **Tests**: `tests/nostr/sanitizer.test.ts`: "escapes dangerous HTML characters", "strips HTML tags and trims whitespace", and "blocks dangerous URL schemes". `tests/security/security-audit.test.ts`: "escapes dangerous HTML characters (<, >, &, \", ') from user content" and "keeps malicious metadata inside its JSON-LD data block" (`serializeJsonLd` in `src/lib/security/headers.ts`).
 - **Finding**: **Partial**. The original claim of "comprehensive HTML and attribute sanitization" was **Corrected**. The protection comes from React escaping plus the helpers above, not from attribute-level sanitization.
 
@@ -185,7 +185,7 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 ## 5. Open Findings From This Revision
 
 1. **Admin challenge and cache-purge replay** (sections 3.3 and 3.6). Signed events are accepted repeatedly inside the 120-second window. Fix: store used event IDs or nonces for the window in a shared store, and reject repeats.
-2. **Bunker URI in plain text** (section 3.4.1). `loginWithBunker` writes the bunker URI to `localStorage` without encryption. A bunker URI can carry a `secret` parameter (`Nip46Signer.createFromBunkerInput` in `src/lib/nostr/signer/nip46.ts`). Fix: store it with `EncryptedSecretStorage`, as the NWC connection already is.
+2. **Bunker URI in plain text** (section 3.4.1). `loginWithBunker` and `loginWithNip46Signer` write the bunker URI to `localStorage` without encryption. A bunker URI can carry a `secret` parameter (`Nip46Signer.createFromBunkerInput` in `src/lib/nostr/signer/nip46.ts`). Fix: store it with `EncryptedSecretStorage`, as the NWC connection already is.
 3. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
 4. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
 
