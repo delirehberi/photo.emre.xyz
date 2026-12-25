@@ -8,11 +8,17 @@
 
 import QRCode from 'qrcode';
 import { bech32 } from '@scure/base';
-import { ADMIN_PUBKEY, DEFAULT_RELAYS } from '../nostr/config';
-import type { EventTemplate, NostrEvent } from '../nostr/types';
+import { isHex32 } from 'nostr-tools/utils';
+import type { NostrEvent } from '../nostr/types';
 import type { NostrSigner } from '../nostr/signer/types';
-import { PLATFORM_LUD16 } from './config';
+import { createZapRequestTemplate, type ZapPhotoTarget } from './zap-request';
 import type { LNURLPayMetadata, MonetizedAction } from './types';
+
+export {
+  createZapRequestTemplate,
+  type ZapPhotoTarget,
+  type ZapRequestTemplateParams,
+} from './zap-request';
 
 /**
  * Decodes a bech32-encoded LNURL string into its original HTTPS endpoint URL.
@@ -58,7 +64,7 @@ export function getLnurlPayUrl(addressOrLnurl: string): string {
  * Resolves LNURL-pay metadata from a given LUD-16 address.
  */
 export async function resolveLnurlEndpoint(
-  lud16: string = PLATFORM_LUD16,
+  lud16: string,
 ): Promise<LNURLPayMetadata> {
   const url = getLnurlPayUrl(lud16);
 
@@ -111,124 +117,68 @@ export async function resolveLnurlEndpoint(
   };
 }
 
-export interface ZapRequestTemplateParams {
-  amountSats: number;
-  action: MonetizedAction;
-  recipientPubkey: string;
-  lnurlEndpoint: string;
-  memo?: string;
-  relays?: readonly string[] | string[];
-}
-
-/**
- * Crafts an unsigned NIP-57 Zap Request (Kind 9734) EventTemplate.
- * Strictly binds the requested action and amount.
- */
-export function createZapRequestTemplate(
-  params: ZapRequestTemplateParams,
-): EventTemplate {
-  const {
-    amountSats,
-    action,
-    recipientPubkey,
-    lnurlEndpoint,
-    memo = `photo.emre.xyz payment for ${action}`,
-    relays = DEFAULT_RELAYS,
-  } = params;
-
-  const amountMillisats = Math.round(amountSats * 1000);
-
-  return {
-    kind: 9734,
-    created_at: Math.floor(Date.now() / 1000),
-    tags: [
-      ['relays', ...relays],
-      ['amount', amountMillisats.toString()],
-      ['lnurl', lnurlEndpoint],
-      ['p', recipientPubkey],
-      ['action', action],
-    ],
-    content: memo,
-  };
-}
-
-export interface FetchZapInvoiceParams {
-  signer: NostrSigner;
+export interface FetchZapInvoiceParams extends ZapPhotoTarget {
+  /** The user's signer, or a temporary key for a payment without login */
+  signer: Pick<NostrSigner, 'type' | 'signEvent'>;
   amountSats: number;
   action: MonetizedAction | string;
-  recipientLud16?: string;
-  recipientPubkey?: string;
+  recipientLud16: string;
+  recipientPubkey: string;
   memo?: string;
   relays?: readonly string[] | string[];
+}
+
+/** What is needed to recognise the receipt of a zap. */
+export interface SentZap {
+  zapRequest: NostrEvent;
+  /** The LNURL provider's `nostrPubkey`, the only valid receipt author */
+  receiptPubkey: string;
 }
 
 export interface ZapInvoiceResult {
   bolt11: string;
-  zapRequest: NostrEvent;
+  /** `null` when the provider has no zap support: a plain payment, no receipt */
+  zap: SentZap | null;
   amountSats: number;
   recipientLud16: string;
 }
 
-/**
- * Creates and signs a NIP-57 zap request with the user's active signer,
- * calls the LNURL callback, and retrieves the BOLT-11 payment request.
- */
-export async function createZapInvoice(
+function assertSendableAmount(
+  amountSats: number,
+  { minSendable, maxSendable }: LNURLPayMetadata,
+): void {
+  if (amountSats * 1000 < minSendable) {
+    throw new Error(
+      `Amount (${amountSats} sats) is below recipient minimum sendable limit (${minSendable / 1000} sats)`,
+    );
+  }
+
+  if (amountSats * 1000 > maxSendable) {
+    throw new Error(
+      `Amount (${amountSats} sats) exceeds recipient maximum sendable limit (${maxSendable / 1000} sats)`,
+    );
+  }
+}
+
+async function signZap(
   params: FetchZapInvoiceParams,
-): Promise<ZapInvoiceResult> {
-  const {
-    signer,
-    amountSats,
-    action,
-    recipientLud16 = PLATFORM_LUD16,
-    recipientPubkey: paramRecipientPubkey,
-    memo,
-    relays = DEFAULT_RELAYS,
-  } = params;
+  { allowsNostr, nostrPubkey }: LNURLPayMetadata,
+): Promise<SentZap | null> {
+  if (!allowsNostr || !nostrPubkey || !isHex32(nostrPubkey)) return null;
 
-  if (!signer || signer.type === 'readOnly') {
-    throw new Error(
-      'An active authenticated Nostr signer is required to generate a payment invoice.',
-    );
-  }
-
-  // 1. Resolve LNURL-pay metadata
-  const metadata = await resolveLnurlEndpoint(recipientLud16);
-  const amountMillisats = Math.round(amountSats * 1000);
-
-  if (amountMillisats < metadata.minSendable) {
-    throw new Error(
-      `Amount (${amountSats} sats) is below recipient minimum sendable limit (${metadata.minSendable / 1000} sats)`,
-    );
-  }
-
-  if (amountMillisats > metadata.maxSendable) {
-    throw new Error(
-      `Amount (${amountSats} sats) exceeds recipient maximum sendable limit (${metadata.maxSendable / 1000} sats)`,
-    );
-  }
-
-  const lnurlEndpoint = getLnurlPayUrl(recipientLud16);
-  const recipientPubkey =
-    paramRecipientPubkey || metadata.nostrPubkey || ADMIN_PUBKEY;
-
-  // 2. Craft & sign Kind 9734 Zap Request
   const template = createZapRequestTemplate({
-    amountSats,
-    action: action as MonetizedAction,
-    recipientPubkey,
-    lnurlEndpoint,
-    memo,
-    relays,
+    ...params,
+    action: params.action as MonetizedAction,
+    lnurlEndpoint: getLnurlPayUrl(params.recipientLud16),
   });
 
-  const signedZapRequest = await signer.signEvent(template);
+  return {
+    zapRequest: await params.signer.signEvent(template),
+    receiptPubkey: nostrPubkey,
+  };
+}
 
-  // 3. Request invoice from callback
-  const callbackUrl = new URL(metadata.callback);
-  callbackUrl.searchParams.set('amount', amountMillisats.toString());
-  callbackUrl.searchParams.set('nostr', JSON.stringify(signedZapRequest));
-
+async function fetchInvoice(callbackUrl: URL): Promise<string> {
   const callbackRes = await fetch(callbackUrl.toString(), {
     headers: {
       Accept: 'application/json',
@@ -261,9 +211,49 @@ export async function createZapInvoice(
     );
   }
 
+  return callbackData.pr;
+}
+
+/**
+ * Fetches a BOLT-11 invoice for a recipient, attaching a signed NIP-57 zap
+ * request when the recipient's LNURL provider supports zaps.
+ */
+export async function createZapInvoice(
+  params: FetchZapInvoiceParams,
+): Promise<ZapInvoiceResult> {
+  const { signer, amountSats, recipientLud16, recipientPubkey } = params;
+
+  if (!signer || signer.type === 'readOnly') {
+    throw new Error(
+      'An active authenticated Nostr signer is required to generate a payment invoice.',
+    );
+  }
+
+  // Never substitute another recipient: the sats would go to the wrong person
+  if (!recipientLud16?.trim()) {
+    throw new Error('A recipient Lightning Address is required to pay.');
+  }
+  if (!recipientPubkey?.trim()) {
+    throw new Error('A recipient public key is required to pay.');
+  }
+
+  const metadata = await resolveLnurlEndpoint(recipientLud16);
+  assertSendableAmount(amountSats, metadata);
+
+  const zap = await signZap(params, metadata);
+
+  const callbackUrl = new URL(metadata.callback);
+  callbackUrl.searchParams.set(
+    'amount',
+    Math.round(amountSats * 1000).toString(),
+  );
+  if (zap) {
+    callbackUrl.searchParams.set('nostr', JSON.stringify(zap.zapRequest));
+  }
+
   return {
-    bolt11: callbackData.pr,
-    zapRequest: signedZapRequest,
+    bolt11: await fetchInvoice(callbackUrl),
+    zap,
     amountSats,
     recipientLud16,
   };

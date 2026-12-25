@@ -48,6 +48,7 @@ describe('Zero-Database On-Relay Settlement Verifier', () => {
   it('validates a cryptographically sound Kind 9735 Zap Receipt', () => {
     const receipt = createSignedReceipt();
     const result = validateZapReceipt(receipt, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
       zapRequestId: sampleZapRequestId,
       bolt11: sampleBolt11,
       expectedAmountSats: 10, // lnbc100n = 10 sats in bolt11
@@ -61,7 +62,9 @@ describe('Zero-Database On-Relay Settlement Verifier', () => {
 
   it('rejects events with invalid kind', () => {
     const receipt = createSignedReceipt(undefined, 1);
-    const result = validateZapReceipt(receipt);
+    const result = validateZapReceipt(receipt, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
+    });
     expect(result.valid).toBe(false);
     expect(result.error).toContain('Expected event kind 9735');
   });
@@ -69,7 +72,9 @@ describe('Zero-Database On-Relay Settlement Verifier', () => {
   it('rejects events with tampered signature', () => {
     const receipt = createSignedReceipt();
     const tampered = { ...receipt, content: 'tampered payload' };
-    const result = validateZapReceipt(tampered);
+    const result = validateZapReceipt(tampered, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
+    });
     expect(result.valid).toBe(false);
     expect(result.error).toContain('Invalid cryptographic signature');
   });
@@ -77,7 +82,28 @@ describe('Zero-Database On-Relay Settlement Verifier', () => {
   it('rejects receipt when invoice does not match expected invoice', () => {
     const receipt = createSignedReceipt();
     const result = validateZapReceipt(receipt, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
       bolt11: 'lnbc999n1differentinvoice...',
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('Invoice mismatch');
+  });
+
+  it('rejects receipt signed by another key', () => {
+    const result = validateZapReceipt(createSignedReceipt(), {
+      receiptPubkey: payerKeypair.pubkey,
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('not issued by');
+  });
+
+  it('rejects receipt without an invoice when one is expected', () => {
+    const receipt = createSignedReceipt([
+      ['description', sampleZapRequestJson],
+    ]);
+    const result = validateZapReceipt(receipt, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
+      bolt11: sampleBolt11,
     });
     expect(result.valid).toBe(false);
     expect(result.error).toContain('Invoice mismatch');
@@ -86,6 +112,7 @@ describe('Zero-Database On-Relay Settlement Verifier', () => {
   it('rejects receipt when zap request ID does not match', () => {
     const receipt = createSignedReceipt();
     const result = validateZapReceipt(receipt, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
       zapRequestId:
         '0000000000000000000000000000000000000000000000000000000000000000',
     });
@@ -97,6 +124,7 @@ describe('Zero-Database On-Relay Settlement Verifier', () => {
     const receipt = createSignedReceipt();
     // Receipt has lnbc100n = 10 sats
     const result = validateZapReceipt(receipt, {
+      receiptPubkey: lnurlServiceKeypair.pubkey,
       expectedAmountSats: 50,
     });
     expect(result.valid).toBe(false);

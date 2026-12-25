@@ -42,6 +42,9 @@ import {
 } from '@/lib/lightning/lnurl';
 import { waitForZapReceipt } from '@/lib/lightning/settlement';
 import type { MonetizedAction, PaymentProof } from '@/lib/lightning/types';
+import { PLATFORM_LUD16 } from '@/lib/lightning/config';
+import { ADMIN_PUBKEY } from '@/lib/nostr/config';
+import { AwaitingReceipt } from './AwaitingReceipt';
 
 export interface LightningPaymentModalProps {
   open: boolean;
@@ -150,19 +153,24 @@ export function LightningPaymentModal({
         signer,
         amountSats: quote.totalSats,
         action,
+        // The paywall charges platform fees
+        recipientLud16: PLATFORM_LUD16,
+        recipientPubkey: ADMIN_PUBKEY,
         memo: `photo.emre.xyz payment: ${quote.description}`,
       });
 
       setInvoice(result.bolt11);
-      setZapRequestId(result.zapRequest.id);
+      setZapRequestId(result.zap?.zapRequest.id ?? null);
 
       // Generate QR Code image
       const qrUrl = await generateInvoiceQrDataUrl(result.bolt11);
       setQrDataUrl(qrUrl);
 
+      if (!result.zap) return;
+
       // Start zero-database on-relay listener for Kind 9735
       waitForZapReceipt({
-        zapRequestId: result.zapRequest.id,
+        ...result.zap,
         bolt11: result.bolt11,
         expectedAmountSats: quote.totalSats,
         payerPubkey: user?.pubkey || '',
@@ -600,13 +608,7 @@ export function LightningPaymentModal({
                         <ExternalLink className="h-3 w-3" />
                       </a>
 
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-                        </span>
-                        <span>{t.lightning.awaitingRelay}</span>
-                      </div>
+                      {zapRequestId && <AwaitingReceipt />}
                     </div>
 
                     {zapRequestId && (

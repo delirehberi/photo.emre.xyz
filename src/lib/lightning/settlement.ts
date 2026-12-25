@@ -11,10 +11,13 @@ import { nip57, type Filter } from 'nostr-tools';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '../nostr/config';
 import { getSharedRelayPool } from '../nostr/pool';
 import { LIGHTNING_TIMEOUTS } from './config';
+import type { SentZap } from './lnurl';
 import type { NostrEvent } from '../nostr/types';
 import type { PaymentProof } from './types';
 
 export interface ZapReceiptValidationOptions {
+  /** The LNURL provider's `nostrPubkey`; other authors are rejected */
+  receiptPubkey: string;
   zapRequestId?: string;
   bolt11?: string;
   expectedAmountSats?: number;
@@ -34,13 +37,13 @@ export interface ZapReceiptValidationResult {
  * Cryptographically validates a NIP-57 Zap Receipt event (Kind 9735).
  * Validates:
  * 1. Event Kind is 9735
- * 2. Valid Schnorr signature of the receipt author (the LNURL provider/wallet)
- * 3. Matching invoice (bolt11) or zap request ID (e tag)
+ * 2. Author is the LNURL provider, with a valid Schnorr signature
+ * 3. Matching invoice (bolt11) and zap request (description tag)
  * 4. Verifies settled satoshi amount meets or exceeds expected fee
  */
 export function validateZapReceipt(
   receipt: NostrEvent,
-  options: ZapReceiptValidationOptions = {},
+  options: ZapReceiptValidationOptions,
 ): ZapReceiptValidationResult {
   if (!receipt || typeof receipt !== 'object') {
     return { valid: false, error: 'Malformed or missing receipt event' };
@@ -50,6 +53,13 @@ export function validateZapReceipt(
     return {
       valid: false,
       error: `Expected event kind 9735 (Zap Receipt), received kind ${receipt.kind}`,
+    };
+  }
+
+  if (receipt.pubkey !== options.receiptPubkey) {
+    return {
+      valid: false,
+      error: 'Receipt was not issued by the recipient’s Lightning provider',
     };
   }
 
@@ -83,7 +93,6 @@ export function validateZapReceipt(
   const bolt11Tag = receipt.tags?.find(
     (t) => Array.isArray(t) && t[0] === 'bolt11',
   )?.[1];
-  const eTag = receipt.tags?.find((t) => Array.isArray(t) && t[0] === 'e')?.[1];
   const pTag = receipt.tags?.find((t) => Array.isArray(t) && t[0] === 'p')?.[1];
   const preimageTag = receipt.tags?.find(
     (t) => Array.isArray(t) && t[0] === 'preimage',
@@ -106,8 +115,8 @@ export function validateZapReceipt(
     receipt.tags?.find((t) => Array.isArray(t) && t[0] === 'P')?.[1];
 
   // 3. Match against expected invoice or zap request
-  if (options.bolt11 && bolt11Tag) {
-    if (bolt11Tag.toLowerCase() !== options.bolt11.toLowerCase()) {
+  if (options.bolt11) {
+    if (bolt11Tag?.toLowerCase() !== options.bolt11.toLowerCase()) {
       return {
         valid: false,
         error:
@@ -117,9 +126,7 @@ export function validateZapReceipt(
   }
 
   if (options.zapRequestId) {
-    const matchesETag = eTag === options.zapRequestId;
-    const matchesDescId = parsedZapRequest?.id === options.zapRequestId;
-    if (!matchesETag && !matchesDescId) {
+    if (parsedZapRequest?.id !== options.zapRequestId) {
       return {
         valid: false,
         error:
@@ -166,14 +173,29 @@ export function validateZapReceipt(
   };
 }
 
-export interface WaitForZapReceiptOptions {
-  zapRequestId: string;
+export interface WaitForZapReceiptOptions extends SentZap {
   bolt11: string;
   expectedAmountSats: number;
   payerPubkey: string;
   relays?: string[];
   timeoutMs?: number;
   signal?: AbortSignal;
+}
+
+/**
+ * A receipt's `e` tag names the zapped event, not the zap request, so receipts
+ * are found by author and recipient and then matched on their `description`.
+ */
+function receiptFilter(zapRequest: NostrEvent, receiptPubkey: string): Filter {
+  const recipientPubkey = zapRequest.tags.find((t) => t[0] === 'p')?.[1];
+  if (!recipientPubkey) {
+    throw new Error('Zap request has no recipient (p tag)');
+  }
+  return {
+    kinds: [NOSTR_KINDS.ZAP_RECEIPT],
+    authors: [receiptPubkey],
+    '#p': [recipientPubkey],
+  };
 }
 
 /**
@@ -184,7 +206,8 @@ export async function waitForZapReceipt(
   options: WaitForZapReceiptOptions,
 ): Promise<PaymentProof> {
   const {
-    zapRequestId,
+    zapRequest,
+    receiptPubkey,
     bolt11,
     expectedAmountSats,
     payerPubkey,
@@ -193,6 +216,7 @@ export async function waitForZapReceipt(
     signal,
   } = options;
 
+  const filter = receiptFilter(zapRequest, receiptPubkey);
   const poolManager = getSharedRelayPool();
   const pool = poolManager.getPool();
 
@@ -225,17 +249,13 @@ export async function waitForZapReceipt(
       }
     });
 
-    const filter: Filter = {
-      kinds: [NOSTR_KINDS.ZAP_RECEIPT],
-      '#e': [zapRequestId],
-    };
-
     const sub = pool.subscribeMany([...relays], filter, {
       onevent: (event: NostrEvent) => {
         if (finished) return;
 
         const validation = validateZapReceipt(event, {
-          zapRequestId,
+          receiptPubkey,
+          zapRequestId: zapRequest.id,
           bolt11,
           expectedAmountSats,
         });
