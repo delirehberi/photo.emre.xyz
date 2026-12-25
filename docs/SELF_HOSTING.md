@@ -153,7 +153,9 @@ PUBLIC_DEFAULT_RELAYS=wss://relay.yourdomain.xyz,wss://relay.damus.io,wss://rela
 
 Two values in older examples have no effect and can be removed: `BLOSSOM_SERVER_URL` (see Step 2.5) and `PUBLIC_SITE_URL`. The site URL is the `site` option in `astro.config.mjs`.
 
-`wrangler.jsonc` sets the Pages project `name` and the `compatibility_date`. Update both for your Cloudflare account before you deploy.
+**Replace the same values under `vars` in `wrangler.jsonc`.** The repository's file contains the project author's admin key and relay list. Server code uses `process.env` before the build-time value, and with a `compatibility_date` of `2025-04-01` or later Cloudflare fills `process.env` from `vars`. If you leave the author's `PUBLIC_ADMIN_PUBKEY` there, the author's key can pass the server's admin checks on your instance.
+
+`wrangler.jsonc` also sets the Pages project `name`. If you change it, change `--project-name` in the `deploy` target of the `Makefile` too.
 
 ### Step 3.3: Build the Application
 
@@ -219,7 +221,7 @@ make deploy
   Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300
   X-Cache: HIT | MISS
   ```
-- Admin endpoints (`/admin/*`, `/api/admin/*`), cache manipulation endpoints (`/api/cache/*`) and `/events/create` are never cached (`Cache-Control: private, no-cache, no-store, must-revalidate`).
+- Admin pages and endpoints (`/admin/*`, `/api/admin/*`) are never cached and send `Cache-Control: private, no-cache, no-store, must-revalidate`. `/api/cache/*` and `/events/create` are also left out of the edge cache.
 
 ### Instant Edge Invalidation:
 When new photos or albums are published, the client issues a `POST` to `/api/cache/invalidate`:

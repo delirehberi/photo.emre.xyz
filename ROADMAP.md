@@ -64,7 +64,7 @@
 | **Legacy Photo Item** | `1063` | NIP-94 File Metadata | Read for older photos. New uploads do not publish this kind. Tags: `["url", ...]`, `["x", "<sha256>"]`, `["m", "image/jpeg"]`, `["dim", "<width>x<height>"]`, `["a", "31922:<org_pubkey>:<d_tag>"]` |
 | **Blossom Server List** | `10063` | Blossom user server list | `["server", "<url>"]` tags, read to offer a user's own servers |
 | **Blossom Authorization** | `24242` | BUD-11 | Signed per upload or delete. Tags: `["t", "upload" \| "delete"]`, `["expiration", "<unix>"]`, `["x", "<sha256>"]` |
-| **Prepaid Zap / Credit** | `9735` / `30078` | NIP-57 Zap Receipt / Verifiable App Data | Zap receipts confirm organisation zaps. Prepaid credit is planned. |
+| **Prepaid Zap / Credit** | `9735` / `30078` | NIP-57 Zap Receipt / Verifiable App Data | Zap receipts confirm organisation zaps paid by QR code. Prepaid credit is planned. |
 
 #### Official Gallery vs. Community Uploads
 On `/album/[id]`:
@@ -74,7 +74,7 @@ On `/album/[id]`:
 
 ### 1.4 Lightning Network
 
-- **Available**: organisation zaps (NIP-57) on organisation pages through WebLN, NWC (NIP-47), or a LNURL / Lightning address invoice. Zap receipts are checked before success is shown.
+- **Available**: organisation zaps (NIP-57) on organisation pages through WebLN, NWC (NIP-47), or a LNURL / Lightning address invoice. WebLN and NWC payments show success when the wallet confirms them; QR payments wait for a zap receipt.
 - **Planned: Prepaid Model**:
   - **Create Organisation**: `100 sats`
   - **Create Event / Album**: `100 sats`
@@ -157,7 +157,7 @@ On `/album/[id]`:
 
 ### Phase 5: Lightning Network Monetization
 - [x] Organisation zaps (NIP-57) through WebLN (`window.webln.sendPayment(invoice)`), NWC (NIP-47) with stored connection strings, and LNURL / Lightning address invoices.
-- [x] Zap receipt verification: NIP-57 Zap Receipts are checked before success is shown.
+- [x] Zap receipts: QR payments wait for a NIP-57 zap receipt before success is shown.
 - [ ] Planned: prepaid rate enforcement module:
   - Organisation Creation: `100 sats`
   - Event / Album Creation: `100 sats`
@@ -196,7 +196,7 @@ On `/album/[id]`:
 
 ### Phase 8: v1.0.0 Product Gaps (PHO-3)
 - [x] Batch publishing: one upload batch is published as one Kind 20 event, signed once.
-- [x] Uploaders can delete their own photos (Kind 24242 delete authorization).
+- [x] Uploaders can delete their own photos (Kind 5 deletion request). A Kind 20 batch keeps its remaining photos.
 - [x] Album owners can edit title, description, dates, location and cover. Edits keep the album's kind and identifier.
 - [x] Older events are loaded on demand (`/events/older`).
 - [x] Admin dashboard shows live metrics and relay/media checks. Public telemetry is at `/stats`.
@@ -214,6 +214,6 @@ On `/album/[id]`:
 | **Component Model**| React 19 + Radix UI | Standard, unstyled, accessible interactive components |
 | **Styling** | Tailwind CSS | Utility-first, predictable styling with no CSS bloat |
 | **Component Docs** | Storybook 8+ | Isolated component development and state testing |
-| **Nostr Engine** | `@nostr/tools` | Official, audited TypeScript Nostr library |
+| **Nostr Engine** | `nostr-tools` | TypeScript Nostr library |
 | **Media Backend** | Blossom (default `blossom.primal.net`, self-hostable) | Decentralized, content-addressed, Kind 24242 authenticated storage |
 | **Monetization** | WebLN + NWC (NIP-47) + LNURL | Organisation zaps today; prepaid fees planned |
