@@ -28,7 +28,9 @@ const appName = pkg.name || 'photo-emre-xyz';
 const appDescription =
   pkg.description ||
   'Sovereign, decentralized event photo album platform built on Nostr and Blossom';
-const license = pkg.license || 'MIT';
+// package.json declares "SEE LICENSE IN LICENSE", so the SPDX-style name lives here.
+const LICENSE_NAME = 'MITNC-1.0';
+const license = LICENSE_NAME;
 const repository =
   (typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url) ||
   'https://github.com/delirehberi/photo.emre.xyz';

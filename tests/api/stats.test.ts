@@ -38,7 +38,7 @@ describe('/stats Endpoint', () => {
     expect(json.status).toBe('ok');
     expect(json.version).toBe(APP_VERSION);
     expect(json.platform.name).toBe('Phoem');
-    expect(json.platform.license).toBe('MIT');
+    expect(json.platform.license).toBe('MITNC-1.0');
     expect(json.stats.totalAlbums).toBeGreaterThanOrEqual(0);
     expect(json.stats.totalPhotos).toBeGreaterThanOrEqual(0);
     expect(json.network.relays.count).toBeGreaterThan(0);
