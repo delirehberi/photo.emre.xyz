@@ -45,6 +45,7 @@ import { waitForZapReceipt } from '@/lib/lightning/settlement';
 import type { PaymentProof } from '@/lib/lightning/types';
 import type { OrganizationProfile } from '@/lib/nostr/types';
 import { AuthModal } from '@/components/auth/AuthModal';
+import { AwaitingReceipt } from './AwaitingReceipt';
 
 export interface OrgZapModalProps {
   open: boolean;
@@ -151,14 +152,16 @@ export function OrgZapModal({ open, onOpenChange, org }: OrgZapModalProps) {
       });
 
       setInvoice(result.bolt11);
-      setZapRequestId(result.zapRequest.id);
+      setZapRequestId(result.zap?.zapRequest.id ?? null);
 
       const qrUrl = await generateInvoiceQrDataUrl(result.bolt11);
       setQrDataUrl(qrUrl);
 
+      if (!result.zap) return;
+
       // Start zero-database on-relay listener for Kind 9735 Zap Receipt
       waitForZapReceipt({
-        zapRequestId: result.zapRequest.id,
+        ...result.zap,
         bolt11: result.bolt11,
         expectedAmountSats: currentAmount,
         payerPubkey: user?.pubkey || '',
@@ -678,13 +681,7 @@ export function OrgZapModal({ open, onOpenChange, org }: OrgZapModalProps) {
                           <ExternalLink className="h-3 w-3" />
                         </a>
 
-                        <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-                          <span className="relative flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-                          </span>
-                          <span>{t.lightning.awaitingRelay}</span>
-                        </div>
+                        {zapRequestId && <AwaitingReceipt />}
                       </div>
 
                       {zapRequestId && (
