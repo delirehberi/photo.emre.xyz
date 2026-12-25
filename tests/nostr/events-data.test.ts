@@ -208,4 +208,141 @@ describe('events-data production data fetcher', () => {
     const albums = await fetchEventAlbums();
     expect(albums).toEqual([]);
   });
+
+  describe('newest addressable version wins regardless of relay order', () => {
+    const dTag = 'newest-version-event';
+    const oldCreatedAt = 1770000500;
+    const newCreatedAt = 1770000900;
+
+    const buildAlbumVersion = (createdAt: number, title: string): NostrEvent =>
+      finalizeEvent(
+        {
+          kind: NOSTR_KINDS.EVENT_ALBUM,
+          created_at: createdAt,
+          tags: [
+            ['d', dTag],
+            ['title', title],
+            ['summary', 'Versioned album'],
+            ['t', 'event-album'],
+          ],
+          content: '',
+        },
+        secretKey,
+      );
+
+    const oldVersion = buildAlbumVersion(oldCreatedAt, 'Old title');
+    const newVersion = buildAlbumVersion(newCreatedAt, 'New title');
+    const orderings: Array<[string, NostrEvent[]]> = [
+      ['old before new', [oldVersion, newVersion]],
+      ['new before old', [newVersion, oldVersion]],
+    ];
+
+    const profileEvent: NostrEvent = finalizeEvent(
+      {
+        kind: NOSTR_KINDS.METADATA,
+        created_at: 1770000000,
+        tags: [],
+        content: JSON.stringify({ name: 'versioned-org' }),
+      },
+      secretKey,
+    );
+
+    const mockPoolWith = (
+      queryEvents: ReturnType<typeof vi.fn>,
+      queryOne: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(null),
+    ) => {
+      vi.spyOn(poolModule, 'getSharedRelayPool').mockReturnValue({
+        queryEvents,
+        queryOne,
+      } as unknown as ReturnType<typeof poolModule.getSharedRelayPool>);
+    };
+
+    it.each(orderings)(
+      'fetchOrgWithEvents returns the newest version (%s)',
+      async (_label, relayOrder) => {
+        mockPoolWith(vi.fn().mockResolvedValue(relayOrder));
+
+        const data = await fetchOrgWithEvents(pubkey);
+
+        expect(data.events).toHaveLength(1);
+        expect(data.events[0].title).toBe('New title');
+        expect(data.events[0].createdAt).toBe(newCreatedAt);
+      },
+    );
+
+    it.each(orderings)(
+      'fetchEventAlbums returns the newest legacy album version (%s)',
+      async (_label, relayOrder) => {
+        mockPoolWith(
+          vi.fn().mockImplementation((_relays, filter) => {
+            if (filter['#t']) return Promise.resolve(relayOrder);
+            return Promise.resolve([]);
+          }),
+        );
+
+        const albums = await fetchEventAlbums();
+
+        expect(albums).toHaveLength(1);
+        expect(albums[0].album.title).toBe('New title');
+        expect(albums[0].album.createdAt).toBe(newCreatedAt);
+      },
+    );
+
+    it.each(orderings)(
+      'fetchEventAlbums resolves the newest version referenced by a calendar list (%s)',
+      async (_label, relayOrder) => {
+        const coordinate = `${NOSTR_KINDS.EVENT_ALBUM}:${pubkey}:${dTag}`;
+        const calendarList: NostrEvent = finalizeEvent(
+          {
+            kind: NOSTR_KINDS.CALENDAR_LIST,
+            created_at: 1770000000,
+            tags: [
+              ['d', '2026-12'],
+              ['a', coordinate],
+            ],
+            content: '',
+          },
+          secretKey,
+        );
+
+        mockPoolWith(
+          vi.fn().mockImplementation((_relays, filter) => {
+            if (filter.kinds?.includes(NOSTR_KINDS.CALENDAR_LIST)) {
+              return Promise.resolve([calendarList]);
+            }
+            if (
+              filter.authors &&
+              filter.kinds?.includes(NOSTR_KINDS.EVENT_ALBUM)
+            ) {
+              return Promise.resolve(relayOrder);
+            }
+            return Promise.resolve([]);
+          }),
+          vi.fn().mockResolvedValue(profileEvent),
+        );
+
+        const albums = await fetchEventAlbums();
+
+        expect(albums).toHaveLength(1);
+        expect(albums[0].album.title).toBe('New title');
+      },
+    );
+
+    it('breaks equal created_at ties by keeping the lowest event id', async () => {
+      const tieA = buildAlbumVersion(newCreatedAt, 'Tie A');
+      const tieB = buildAlbumVersion(newCreatedAt, 'Tie B');
+      const expectedTitle = tieA.id < tieB.id ? 'Tie A' : 'Tie B';
+
+      for (const relayOrder of [
+        [tieA, tieB],
+        [tieB, tieA],
+      ]) {
+        mockPoolWith(vi.fn().mockResolvedValue(relayOrder));
+
+        const data = await fetchOrgWithEvents(pubkey);
+
+        expect(data.events[0].title).toBe(expectedTitle);
+      }
+    });
+  });
 });

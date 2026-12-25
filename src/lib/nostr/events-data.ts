@@ -11,12 +11,55 @@ import { ADMIN_PUBKEY, DEFAULT_RELAYS, NOSTR_KINDS } from './config';
 import { parseEventAlbum, parseAlbumCoordinate } from './schemas/album';
 import { parseCalendarList, getAdjacentMonthDTags } from './schemas/calendar';
 import { parseProfileEvent } from './schemas/profile';
-import type { EventAlbum, OrganizationProfile } from './types';
+import type { EventAlbum, NostrEvent, OrganizationProfile } from './types';
 
 export interface EventWithOrg {
   album: EventAlbum;
   org: OrganizationProfile | null;
   photoCount: number;
+}
+
+/**
+ * Builds the NIP-01 addressable key (`kind:pubkey:d`). The last `d` tag wins,
+ * matching parseEventAlbum, so the key always refers to the parsed coordinate.
+ */
+function addressableKey(event: NostrEvent): string {
+  let dTag = '';
+  for (const tag of event.tags) {
+    if (Array.isArray(tag) && tag[0] === 'd' && typeof tag[1] === 'string') {
+      dTag = tag[1].trim();
+    }
+  }
+  return `${event.kind}:${event.pubkey.toLowerCase()}:${dTag}`;
+}
+
+/**
+ * NIP-01 replacement: higher created_at wins; equal timestamps keep the lowest id.
+ * Same tie rule as isNewerReplaceableEvent in pool.ts (PHO-15).
+ */
+function isNewerAddressableEvent(
+  candidate: NostrEvent,
+  current: NostrEvent,
+): boolean {
+  if (candidate.created_at !== current.created_at) {
+    return candidate.created_at > current.created_at;
+  }
+  return candidate.id < current.id;
+}
+
+/**
+ * Keeps one event per addressable coordinate, regardless of input order.
+ */
+function keepNewestAddressableEvents(events: NostrEvent[]): NostrEvent[] {
+  const newestByKey = new Map<string, NostrEvent>();
+  for (const event of events) {
+    const key = addressableKey(event);
+    const current = newestByKey.get(key);
+    if (!current || isNewerAddressableEvent(event, current)) {
+      newestByKey.set(key, event);
+    }
+  }
+  return Array.from(newestByKey.values());
 }
 
 /**
@@ -68,7 +111,7 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
     ]);
 
     // Process legacy albums first
-    for (const ev of legacyAlbumEvents) {
+    for (const ev of keepNewestAddressableEvents(legacyAlbumEvents)) {
       try {
         const parsed = parseEventAlbum(ev);
         if (!knownCoordinates.has(parsed.coordinate)) {
@@ -92,7 +135,7 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
       coordinate: string;
     }> = [];
 
-    for (const ev of calendarEvents) {
+    for (const ev of keepNewestAddressableEvents(calendarEvents)) {
       try {
         const list = parseCalendarList(ev);
         const isFromAdmin =
@@ -153,7 +196,7 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
           return [];
         });
 
-      for (const ev of fetchedCalendarEvents) {
+      for (const ev of keepNewestAddressableEvents(fetchedCalendarEvents)) {
         try {
           const parsed = parseEventAlbum(ev);
           result.push({
@@ -351,19 +394,14 @@ export async function fetchOrgWithEvents(pubkey: string): Promise<{
   }
 
   const events: EventAlbum[] = [];
-  const knownD = new Set<string>();
 
   if (
     eventsResult.status === 'fulfilled' &&
     Array.isArray(eventsResult.value)
   ) {
-    for (const ev of eventsResult.value) {
+    for (const ev of keepNewestAddressableEvents(eventsResult.value)) {
       try {
-        const parsed = parseEventAlbum(ev);
-        if (!knownD.has(parsed.dTag)) {
-          knownD.add(parsed.dTag);
-          events.push(parsed);
-        }
+        events.push(parseEventAlbum(ev));
       } catch {
         // Skip invalid album events
       }
