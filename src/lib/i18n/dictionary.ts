@@ -377,6 +377,8 @@ export interface Dictionary {
     messageCopied: string;
     messageTemplateLabel: string;
     sendDirectDm: string;
+    loginToSendDm: string;
+    logInBtn: string;
     dmSentSuccess: string;
     fallbackTitle: string;
     fallbackDesc: string;
