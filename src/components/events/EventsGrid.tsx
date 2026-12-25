@@ -7,7 +7,9 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   formatEventDateTime,
   fetchEventAlbums,
+  mergeEventsByCoordinate,
   type EventWithOrg,
+  type OlderEventAlbumsPage,
 } from '@/lib/nostr/events-data';
 import { encodeAlbumNaddr } from '@/lib/nostr/identifiers';
 import { I18nProvider, useI18n, getLocalizedPath } from '@/lib/i18n/context';
@@ -24,25 +26,96 @@ import {
   Building2,
   RefreshCw,
   Sparkles,
+  ChevronDown,
 } from 'lucide-react';
 import { getThumbnailUrl } from '@/lib/media';
 import { EventCoverPlaceholder } from '@/components/events/EventCoverPlaceholder';
 
 interface EventsGridProps {
   initialEvents: EventWithOrg[];
+  /** Month d-tag the first "show older" page continues before. */
+  initialOlderCursor: string;
   initialLocale?: Locale;
+}
+
+function ShowOlderButton({
+  locale,
+  isLoading,
+  onShowOlder,
+}: {
+  locale: Locale;
+  isLoading: boolean;
+  onShowOlder: () => void;
+}) {
+  const label =
+    locale === 'en'
+      ? isLoading
+        ? 'Loading older events...'
+        : 'Show older events'
+      : isLoading
+        ? 'Eski etkinlikler yükleniyor...'
+        : 'Daha eski etkinlikleri göster';
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={onShowOlder}
+      disabled={isLoading}
+      className="h-9 gap-1.5 text-xs text-zinc-600 border-zinc-200 hover:bg-zinc-100 hover:text-zinc-900 shadow-xs cursor-pointer"
+    >
+      <ChevronDown className="h-3.5 w-3.5" />
+      <span>{label}</span>
+    </Button>
+  );
 }
 
 function EventsGridContent({
   initialEvents,
+  initialOlderCursor,
 }: {
   initialEvents: EventWithOrg[];
+  initialOlderCursor: string;
 }) {
   const { t, locale } = useI18n();
   const [events, setEvents] = useState<EventWithOrg[]>(initialEvents);
+  const [olderEvents, setOlderEvents] = useState<EventWithOrg[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null>(
+    initialOlderCursor,
+  );
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('all');
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Default view first, so a refreshed copy of an album wins over an older page's copy.
+  const allEvents = useMemo(
+    () => mergeEventsByCoordinate(events, olderEvents),
+    [events, olderEvents],
+  );
+
+  // An empty window ends paging: without albums there is no cursor to continue from.
+  const handleShowOlder = useCallback(async () => {
+    if (!olderCursor) return;
+    setIsLoadingOlder(true);
+    try {
+      const response = await fetch(
+        `/events/older?before=${encodeURIComponent(olderCursor)}`,
+      );
+      if (!response.ok) {
+        throw new Error(`Older events request failed: ${response.status}`);
+      }
+      const page = (await response.json()) as OlderEventAlbumsPage;
+      setOlderEvents((current) =>
+        mergeEventsByCoordinate(current, page.albums),
+      );
+      setOlderCursor(page.albums.length > 0 ? page.nextBeforeMonthDTag : null);
+    } catch (err) {
+      console.warn('Could not load older events:', err);
+    } finally {
+      setIsLoadingOlder(false);
+    }
+  }, [olderCursor]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -85,7 +158,7 @@ function EventsGridContent({
     ]);
     const gathered = new Set<string>();
 
-    for (const item of events) {
+    for (const item of allEvents) {
       for (const tag of item.album.tags) {
         const clean = tag.trim().toLowerCase();
         if (clean && !coreCategoryTags.has(clean)) {
@@ -95,7 +168,7 @@ function EventsGridContent({
     }
 
     return Array.from(gathered).sort();
-  }, [events]);
+  }, [allEvents]);
 
   // Core categories + dynamic event tags
   const filterButtons = useMemo(() => {
@@ -117,7 +190,7 @@ function EventsGridContent({
   }, [t, dynamicTags]);
 
   const filteredEvents = useMemo(() => {
-    return events.filter((item) => {
+    return allEvents.filter((item) => {
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -160,10 +233,10 @@ function EventsGridContent({
 
       return matchesSearch && matchesTag;
     });
-  }, [events, searchQuery, selectedTag]);
+  }, [allEvents, searchQuery, selectedTag]);
 
   // Zero state when no event albums are published on the Nostr network yet
-  if (events.length === 0) {
+  if (allEvents.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 px-6 text-center rounded-3xl border border-dashed border-zinc-200 bg-white shadow-xs">
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 mb-5 shadow-xs">
@@ -208,6 +281,13 @@ function EventsGridContent({
                   : 'Yenile'}
             </span>
           </Button>
+          {olderCursor && (
+            <ShowOlderButton
+              locale={locale}
+              isLoading={isLoadingOlder}
+              onShowOlder={handleShowOlder}
+            />
+          )}
         </div>
       </div>
     );
@@ -282,7 +362,7 @@ function EventsGridContent({
 
       {/* Curated Events Showcase (When Available) */}
       {(() => {
-        const curatedList = events.filter((item) => item.album.isCurated);
+        const curatedList = allEvents.filter((item) => item.album.isCurated);
         if (
           curatedList.length === 0 ||
           selectedTag !== 'all' ||
@@ -566,14 +646,31 @@ function EventsGridContent({
           </Button>
         </div>
       )}
+
+      {olderCursor && (
+        <div className="flex justify-center">
+          <ShowOlderButton
+            locale={locale}
+            isLoading={isLoadingOlder}
+            onShowOlder={handleShowOlder}
+          />
+        </div>
+      )}
     </div>
   );
 }
 
-export function EventsGrid({ initialEvents, initialLocale }: EventsGridProps) {
+export function EventsGrid({
+  initialEvents,
+  initialOlderCursor,
+  initialLocale,
+}: EventsGridProps) {
   return (
     <I18nProvider initialLocale={initialLocale}>
-      <EventsGridContent initialEvents={initialEvents} />
+      <EventsGridContent
+        initialEvents={initialEvents}
+        initialOlderCursor={initialOlderCursor}
+      />
     </I18nProvider>
   );
 }

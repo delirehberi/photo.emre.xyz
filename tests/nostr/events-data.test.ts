@@ -6,6 +6,7 @@ import {
 } from 'nostr-tools/pure';
 import {
   fetchEventAlbums,
+  fetchOlderEventAlbums,
   fetchOrgWithEvents,
 } from '../../src/lib/nostr/events-data';
 import * as poolModule from '../../src/lib/nostr/pool';
@@ -397,11 +398,13 @@ describe('events-data production data fetcher', () => {
       'returns both kinds sorted by start time, newest first (%s)',
       async (_label, relayOrder) => {
         vi.spyOn(poolModule, 'getSharedRelayPool').mockReturnValue({
-          queryEvents: vi.fn().mockImplementation((_relays, filter) =>
-            Promise.resolve(
-              relayOrder.filter((event) => filter.kinds.includes(event.kind)),
+          queryEvents: vi
+            .fn()
+            .mockImplementation((_relays, filter) =>
+              Promise.resolve(
+                relayOrder.filter((event) => filter.kinds.includes(event.kind)),
+              ),
             ),
-          ),
           queryOne: vi.fn().mockResolvedValue(profileEvent),
         } as unknown as ReturnType<typeof poolModule.getSharedRelayPool>);
 
@@ -413,6 +416,155 @@ describe('events-data production data fetcher', () => {
         ]);
         expect(data.events[0].startDate).toBe(summerStartSeconds);
         expect(data.events[1].startDate).toBe(springStartSeconds);
+      },
+    );
+  });
+
+  describe('older event album pages', () => {
+    interface RelayFilter {
+      kinds?: number[];
+      authors?: string[];
+      '#d'?: string[];
+      '#t'?: string[];
+    }
+
+    const curatorSecretKey = generateSecretKey();
+    const curatorPubkey = getPublicKey(curatorSecretKey);
+
+    const tagValue = (event: NostrEvent, name: string): string =>
+      event.tags.find((tag) => tag[0] === name)?.[1] ?? '';
+
+    const buildCalendarList = (
+      monthDTag: string,
+      albumDTags: string[],
+    ): NostrEvent =>
+      finalizeEvent(
+        {
+          kind: NOSTR_KINDS.CALENDAR_LIST,
+          created_at: 1770000000,
+          tags: [
+            ['d', monthDTag],
+            ...albumDTags.map((albumDTag) => [
+              'a',
+              `${NOSTR_KINDS.EVENT_ALBUM}:${curatorPubkey}:${albumDTag}`,
+            ]),
+          ],
+          content: '',
+        },
+        curatorSecretKey,
+      );
+
+    // Deliberately carries no 'event-album' tag: only a calendar list references it.
+    const buildUntaggedAlbum = (albumDTag: string): NostrEvent =>
+      finalizeEvent(
+        {
+          kind: NOSTR_KINDS.EVENT_ALBUM,
+          created_at: 1770000000,
+          tags: [
+            ['d', albumDTag],
+            ['title', `Album ${albumDTag}`],
+            ['summary', 'Curated gathering'],
+            ['start', '1750000000'],
+          ],
+          content: '',
+        },
+        curatorSecretKey,
+      );
+
+    const mockRelayWith = (
+      calendarLists: NostrEvent[],
+      albums: NostrEvent[],
+    ) => {
+      const queryEvents = vi.fn(
+        (_relays: string[], filter: RelayFilter): Promise<NostrEvent[]> => {
+          if (filter['#t']) {
+            return Promise.resolve([]);
+          }
+          if (filter.kinds?.includes(NOSTR_KINDS.CALENDAR_LIST)) {
+            return Promise.resolve(
+              calendarLists.filter((list) =>
+                filter['#d']?.includes(tagValue(list, 'd')),
+              ),
+            );
+          }
+          if (filter.kinds?.includes(NOSTR_KINDS.EVENT_ALBUM)) {
+            return Promise.resolve(
+              albums.filter((album) =>
+                filter['#d']?.includes(tagValue(album, 'd')),
+              ),
+            );
+          }
+          return Promise.resolve([]);
+        },
+      );
+      vi.spyOn(poolModule, 'getSharedRelayPool').mockReturnValue({
+        queryEvents,
+        queryOne: vi.fn().mockResolvedValue(null),
+      } as unknown as ReturnType<typeof poolModule.getSharedRelayPool>);
+      return queryEvents;
+    };
+
+    it('queries only the three months before the cursor, across a year boundary', async () => {
+      const queryEvents = mockRelayWith([], []);
+
+      const page = await fetchOlderEventAlbums('events-2026-02');
+
+      expect(page).toEqual({
+        albums: [],
+        nextBeforeMonthDTag: 'events-2025-11',
+      });
+      const calendarCall = queryEvents.mock.calls.find(([, filter]) =>
+        filter.kinds?.includes(NOSTR_KINDS.CALENDAR_LIST),
+      );
+      expect(calendarCall?.[1]['#d']).toEqual([
+        'events-2026-01',
+        'events-2025-12',
+        'events-2025-11',
+      ]);
+      expect(queryEvents.mock.calls.some(([, filter]) => filter['#t'])).toBe(
+        false,
+      );
+    });
+
+    it('reaches a six-month-old album without the event-album tag by following the cursor', async () => {
+      const autumnList = buildCalendarList('events-2026-11', ['autumn-meetup']);
+      const springList = buildCalendarList('events-2026-06', ['spring-gala']);
+      mockRelayWith(
+        [autumnList, springList],
+        [
+          buildUntaggedAlbum('autumn-meetup'),
+          buildUntaggedAlbum('spring-gala'),
+        ],
+      );
+
+      const firstPage = await fetchOlderEventAlbums('events-2026-12');
+      expect(firstPage?.albums.map((item) => item.album.dTag)).toEqual([
+        'autumn-meetup',
+      ]);
+
+      const secondPage = await fetchOlderEventAlbums(
+        firstPage?.nextBeforeMonthDTag ?? '',
+      );
+      const springItem = secondPage?.albums.find(
+        (item) => item.album.dTag === 'spring-gala',
+      );
+      expect(springItem).toBeDefined();
+      expect(springItem?.album.tags).not.toContain('event-album');
+    });
+
+    it.each([
+      '',
+      'latest',
+      'events-2026-00',
+      'events-2026-13',
+      'events-2026-1',
+    ])(
+      'rejects the invalid cursor %j without querying relays',
+      async (cursor) => {
+        const queryEvents = mockRelayWith([], []);
+
+        await expect(fetchOlderEventAlbums(cursor)).resolves.toBeNull();
+        expect(queryEvents).not.toHaveBeenCalled();
       },
     );
   });

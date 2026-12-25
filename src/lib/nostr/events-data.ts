@@ -9,7 +9,11 @@
 import { getSharedRelayPool } from './pool';
 import { ADMIN_PUBKEY, DEFAULT_RELAYS, NOSTR_KINDS } from './config';
 import { parseEventAlbum, parseAlbumCoordinate } from './schemas/album';
-import { parseCalendarList, getAdjacentMonthDTags } from './schemas/calendar';
+import {
+  parseCalendarList,
+  getAdjacentMonthDTags,
+  formatMonthDTag,
+} from './schemas/calendar';
 import { parseProfileEvent } from './schemas/profile';
 import type { EventAlbum, NostrEvent, OrganizationProfile } from './types';
 
@@ -63,12 +67,44 @@ function keepNewestAddressableEvents(events: NostrEvent[]): NostrEvent[] {
 }
 
 /**
- * Fetches all live event albums from:
- * 1. Federated NIP-52 monthly calendar lists (Kind 31924) across ALL users for active months.
- * 2. Legacy Kind 31922 and 31923 events tagged with 'event-album'.
+ * Number of monthly calendar partitions loaded per "show older" step.
+ */
+const OLDER_MONTH_WINDOW_SIZE = 3;
+
+const MONTH_DTAG_PATTERN = /^events-(\d{4})-(0[1-9]|1[0-2])$/;
+
+/**
+ * Returns the `count` monthly d-tags that precede `beforeMonthDTag`, newest first.
+ * Returns null for anything that is not a `events-YYYY-MM` partition id.
+ */
+function getMonthDTagsBefore(
+  beforeMonthDTag: string,
+  count: number,
+): string[] | null {
+  const match = MONTH_DTAG_PATTERN.exec(beforeMonthDTag);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1;
+  const monthDTags: string[] = [];
+  for (let step = 1; step <= count; step++) {
+    monthDTags.push(
+      formatMonthDTag(new Date(Date.UTC(year, monthIndex - step, 1))),
+    );
+  }
+  return monthDTags;
+}
+
+/**
+ * Fetches live event albums for the given monthly calendar partitions:
+ * 1. Federated NIP-52 monthly calendar lists (Kind 31924) across ALL users for those months.
+ * 2. When `includeLegacy` is set, Kind 31922 and 31923 events tagged with 'event-album'.
  * Counts their photos (Kind 1063), resolves author profiles, and flags curated events.
  */
-export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
+async function collectEventAlbums(
+  monthDTags: string[],
+  includeLegacy: boolean,
+): Promise<EventWithOrg[]> {
   const result: EventWithOrg[] = [];
   const knownCoordinates = new Set<string>();
   const curatedCoordinates = new Set<string>();
@@ -76,11 +112,31 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
 
   try {
     const pool = getSharedRelayPool();
-    const monthDTags = getAdjacentMonthDTags();
+
+    // Legacy albums are not partitioned by month, so only the default view loads them.
+    // Older pages would otherwise repeat the same all-time results on every step.
+    const legacyAlbumPromise: Promise<NostrEvent[]> = includeLegacy
+      ? pool
+          .queryEvents(
+            DEFAULT_RELAYS,
+            {
+              kinds: [NOSTR_KINDS.EVENT_ALBUM, NOSTR_KINDS.CALENDAR_EVENT_TIME],
+              '#t': ['event-album'],
+            },
+            { timeoutMs: 3000 },
+          )
+          .catch((err) => {
+            console.warn(
+              'Could not query legacy album events from relays:',
+              err,
+            );
+            return [];
+          })
+      : Promise.resolve([]);
 
     // Parallel fetch:
-    // 1. All Kind 31924 monthly calendar lists across ALL authors for active months
-    // 2. Legacy Kind 31922 & 31923 events tagged with 'event-album'
+    // 1. All Kind 31924 monthly calendar lists across ALL authors for the requested months
+    // 2. Legacy Kind 31922 & 31923 events tagged with 'event-album' (default view only)
     const [calendarEvents, legacyAlbumEvents] = await Promise.all([
       pool
         .queryEvents(
@@ -95,19 +151,7 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
           console.warn('Could not query calendar lists from relays:', err);
           return [];
         }),
-      pool
-        .queryEvents(
-          DEFAULT_RELAYS,
-          {
-            kinds: [NOSTR_KINDS.EVENT_ALBUM, NOSTR_KINDS.CALENDAR_EVENT_TIME],
-            '#t': ['event-album'],
-          },
-          { timeoutMs: 3000 },
-        )
-        .catch((err) => {
-          console.warn('Could not query legacy album events from relays:', err);
-          return [];
-        }),
+      legacyAlbumPromise,
     ]);
 
     // Process legacy albums first
@@ -227,15 +271,7 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
     return [];
   }
 
-  // Sort albums: curated first, then newest start date or creation date
-  result.sort((a, b) => {
-    if (a.album.isCurated && !b.album.isCurated) return -1;
-    if (!a.album.isCurated && b.album.isCurated) return 1;
-
-    const timeA = a.album.startDate || a.album.createdAt;
-    const timeB = b.album.startDate || b.album.createdAt;
-    return timeB - timeA;
-  });
+  sortEventsForDisplay(result);
 
   // Parallel batch queries for photos and author profiles
   const coordinates = result.map((item) => item.album.coordinate);
@@ -329,6 +365,74 @@ export async function fetchEventAlbums(): Promise<EventWithOrg[]> {
   }
 
   return result;
+}
+
+/**
+ * Display order: curated albums first, then newest start date or creation date.
+ * Sorts in place and returns the same array.
+ */
+export function sortEventsForDisplay(items: EventWithOrg[]): EventWithOrg[] {
+  return items.sort((a, b) => {
+    if (a.album.isCurated && !b.album.isCurated) return -1;
+    if (!a.album.isCurated && b.album.isCurated) return 1;
+
+    const timeA = a.album.startDate || a.album.createdAt;
+    const timeB = b.album.startDate || b.album.createdAt;
+    return timeB - timeA;
+  });
+}
+
+/**
+ * Appends albums whose coordinate is not already present, then sorts for display.
+ * Existing entries win, so a newer default-view copy is never replaced by an older page.
+ */
+export function mergeEventsByCoordinate(
+  current: EventWithOrg[],
+  additions: EventWithOrg[],
+): EventWithOrg[] {
+  const seenCoordinates = new Set(current.map((item) => item.album.coordinate));
+  const merged = [...current];
+  for (const item of additions) {
+    if (seenCoordinates.has(item.album.coordinate)) continue;
+    seenCoordinates.add(item.album.coordinate);
+    merged.push(item);
+  }
+  return sortEventsForDisplay(merged);
+}
+
+/**
+ * Fetches the default events view: calendar lists for the previous, current and
+ * next month, plus legacy 'event-album' events.
+ */
+export function fetchEventAlbums(): Promise<EventWithOrg[]> {
+  return collectEventAlbums(getAdjacentMonthDTags(), true);
+}
+
+export interface OlderEventAlbumsPage {
+  albums: EventWithOrg[];
+  /** Cursor for the next older page: the oldest month this page covered. */
+  nextBeforeMonthDTag: string;
+}
+
+/**
+ * Fetches one older window of calendar lists, the OLDER_MONTH_WINDOW_SIZE months
+ * before `beforeMonthDTag`. Only calendar lists are queried; legacy events are
+ * already part of the default view. Returns null for an invalid cursor.
+ */
+export async function fetchOlderEventAlbums(
+  beforeMonthDTag: string,
+): Promise<OlderEventAlbumsPage | null> {
+  const monthDTags = getMonthDTagsBefore(
+    beforeMonthDTag,
+    OLDER_MONTH_WINDOW_SIZE,
+  );
+  if (!monthDTags) return null;
+
+  const albums = await collectEventAlbums(monthDTags, false);
+  return {
+    albums,
+    nextBeforeMonthDTag: monthDTags[monthDTags.length - 1],
+  };
 }
 
 /**
