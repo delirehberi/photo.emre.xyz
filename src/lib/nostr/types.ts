@@ -119,6 +119,11 @@ export type PhotoCredit =
       shares: TipShare[];
       /** False for plain NIP-57 splits that do not name a photographer. */
       photographerIsFirst: boolean;
+      /**
+       * Part or all of the split cannot be read. The weights that are left do
+       * not say what anyone's share is, so nobody may be paid from them.
+       */
+      incomplete?: true;
     };
 
 /**

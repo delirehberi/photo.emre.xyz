@@ -95,7 +95,12 @@ describe.each(TEMPLATES)('photo credit on %s', (_kind, build) => {
 
     const [photo] = extractPhotosFromEvent(sign(template));
     expect(photo.url).toBe(PHOTO.url);
-    expect(photo.credit).toBeUndefined();
+    expect(photo.credit).toEqual({
+      kind: 'shares',
+      shares: [],
+      photographerIsFirst: false,
+      incomplete: true,
+    });
   });
 });
 
@@ -112,8 +117,35 @@ describe('parsePhotoCredit with untrusted tags', () => {
     ['an IP address domain', ['lnsplit', 'a@127.0.0.1', '1', 'Ada']],
     ['a missing name', ['lnsplit', 'ada@example.com', '1']],
     ['a name that is only markup', ['lnsplit', 'a@b.co', '1', '<b></b>']],
-  ])('drops %s', (_label, tag) => {
-    expect(parsePhotoCredit([tag])).toBeUndefined();
+  ])('drops %s and reports the split as unreadable', (_label, tag) => {
+    const credit = parsePhotoCredit([tag]);
+    // A zero weight gives nothing away, so there is no split to report.
+    if (tag.includes('0')) expect(credit).toBeUndefined();
+    else expect(credit).toMatchObject({ shares: [], incomplete: true });
+  });
+
+  it.each([
+    ['no share tag', []],
+    ['an unreadable share tag', [['lnsplit', 'x']]],
+  ])('never credits the uploader for "other" with %s', (_label, tags) => {
+    expect(parsePhotoCredit([['credit', 'other'], ...tags])).toMatchObject({
+      kind: 'shares',
+      shares: [],
+      incomplete: true,
+    });
+  });
+
+  it('keeps a split complete when NIP-57 leaves a recipient out', () => {
+    const credit = parsePhotoCredit([
+      ['zap', PUBKEY, '', '1'],
+      ['zap', 'b'.repeat(64)],
+    ]);
+
+    expect(credit).toEqual({
+      kind: 'shares',
+      photographerIsFirst: false,
+      shares: [{ type: 'nostr', pubkey: PUBKEY, relay: '', weight: 1 }],
+    });
   });
 
   it('does not name a photographer when the first recipient is unusable', () => {
@@ -126,6 +158,7 @@ describe('parsePhotoCredit with untrusted tags', () => {
     expect(credit).toEqual({
       kind: 'shares',
       photographerIsFirst: false,
+      incomplete: true,
       shares: [{ type: 'nostr', pubkey: PUBKEY, relay: '', weight: 30 }],
     });
   });
@@ -142,7 +175,7 @@ describe('parsePhotoCredit with untrusted tags', () => {
     });
   });
 
-  it('caps the recipients at three', () => {
+  it('caps the recipients at three and reports the rest as lost', () => {
     const tags = ['a', 'b', 'c', 'd'].map((c) => [
       'zap',
       c.repeat(64),
@@ -150,7 +183,10 @@ describe('parsePhotoCredit with untrusted tags', () => {
       '1',
     ]);
 
-    expect(parsePhotoCredit(tags)).toMatchObject({ shares: { length: 3 } });
+    expect(parsePhotoCredit(tags)).toMatchObject({
+      shares: { length: 3 },
+      incomplete: true,
+    });
   });
 });
 

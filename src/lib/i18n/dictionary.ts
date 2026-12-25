@@ -441,6 +441,8 @@ export interface Dictionary {
   lightbox: {
     of: string;
     communityBadge: string;
+    photoBy: string;
+    uploadedBy: string;
     exifInfo: string;
     downloadWatermarked: string;
     downloadFullRes: string;

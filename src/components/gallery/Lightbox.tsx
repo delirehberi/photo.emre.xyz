@@ -11,6 +11,9 @@ import {
   type DeleteOwnPhotoResult,
 } from '@/lib/nostr/delete-own-photo';
 import { PhotoDeleteDialog } from './PhotoDeleteDialog';
+import { LightboxThumbnails } from './LightboxThumbnails';
+import { PhotoByline } from './PhotoByline';
+import type { ProfilesByPubkey } from '@/lib/nostr/tip-recipients';
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,12 +26,12 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { getThumbnailUrl } from '@/lib/media';
 import { DEFAULT_BLOSSOM_SERVER } from '@/lib/blossom/config';
 
 export interface LightboxProps {
   photos: PhotoMetadata[];
+  /** Kind 0 profiles of uploaders and share recipients. */
+  profiles?: ProfilesByPubkey;
   activePhoto: PhotoMetadata | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -40,6 +43,7 @@ export interface LightboxProps {
 
 export function Lightbox({
   photos,
+  profiles = {},
   activePhoto,
   open,
   onOpenChange,
@@ -301,7 +305,7 @@ export function Lightbox({
           </div>
 
           {/* Main Visual Canvas with Navigation Chevrons */}
-          <div className="relative flex flex-1 items-center justify-center p-2 sm:p-6 overflow-hidden">
+          <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 sm:p-6 overflow-hidden">
             {/* Previous Photo Button */}
             {photos.length > 1 && (
               <button
@@ -324,7 +328,7 @@ export function Lightbox({
                   currentPhoto.summary ||
                   'Enlarged photo view'
                 }
-                className="max-h-[82vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
+                className="max-h-[72vh] max-w-[95vw] sm:max-w-[85vw] object-contain rounded-lg shadow-2xl transition-all duration-300 select-none animate-in fade-in-50 zoom-in-95"
               />
             </div>
 
@@ -542,34 +546,13 @@ export function Lightbox({
             )}
           </div>
 
-          {/* Bottom Thumbnails Navigation Strip */}
-          {photos.length > 1 && (
-            <div className="relative z-30 flex items-center justify-center gap-2 border-t border-zinc-800/80 bg-zinc-950/70 p-3 backdrop-blur-md overflow-x-auto max-w-full">
-              {photos.map((p, idx) => (
-                <button
-                  key={p.sha256}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  className={cn(
-                    'relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-md border transition-all duration-200 focus:outline-none',
-                    idx === currentIndex
-                      ? 'border-amber-400 ring-2 ring-amber-400/40 scale-105'
-                      : 'border-zinc-800 opacity-60 hover:opacity-100',
-                  )}
-                  aria-label={t.lightbox.jumpToPhoto.replace(
-                    '{index}',
-                    String(idx + 1),
-                  )}
-                >
-                  <img
-                    src={getThumbnailUrl(p.url)}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
+          <PhotoByline photo={currentPhoto} profiles={profiles} />
+
+          <LightboxThumbnails
+            photos={photos}
+            currentIndex={currentIndex}
+            onSelect={setCurrentIndex}
+          />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
       <PhotoDeleteDialog
