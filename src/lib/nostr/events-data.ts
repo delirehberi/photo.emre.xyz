@@ -111,9 +111,10 @@ async function collectEventAlbums(
   const curatedCoordinates = new Set<string>();
   const curatorsByCoordinate = new Map<string, Set<string>>();
 
-  try {
-    const pool = getSharedRelayPool();
+  // One pool for every query below, so the server connects to each relay once
+  const pool = getSharedRelayPool();
 
+  try {
     // Legacy albums are not partitioned by month, so only the default view loads them.
     // Older pages would otherwise repeat the same all-time results on every step.
     const legacyAlbumPromise: Promise<NostrEvent[]> = includeLegacy
@@ -279,8 +280,6 @@ async function collectEventAlbums(
   const authorPubkeys = Array.from(
     new Set(result.map((item) => item.album.pubkey)),
   );
-
-  const pool = getSharedRelayPool();
 
   const photoPromise =
     coordinates.length > 0

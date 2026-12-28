@@ -401,13 +401,14 @@ export class RelayPoolManager {
 }
 
 /**
- * Singleton instance for shared application use.
+ * One shared pool in the browser. The server gets a new pool per call: Workers
+ * ties a socket to the request that opened it, so a later request that reuses
+ * it gets no answer and no error.
  */
 let sharedRelayPool: RelayPoolManager | null = null;
 
 export function getSharedRelayPool(): RelayPoolManager {
-  if (!sharedRelayPool) {
-    sharedRelayPool = new RelayPoolManager();
-  }
+  if (typeof window === 'undefined') return new RelayPoolManager();
+  sharedRelayPool ??= new RelayPoolManager();
   return sharedRelayPool;
 }

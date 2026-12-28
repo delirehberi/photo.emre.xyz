@@ -24,6 +24,7 @@ describe('RelayPoolManager', () => {
   });
 
   it('provides a shared singleton pool', () => {
+    vi.stubGlobal('window', {});
     const p1 = getSharedRelayPool();
     const p2 = getSharedRelayPool();
     expect(p1).toBe(p2);
