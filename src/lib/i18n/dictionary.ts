@@ -443,7 +443,6 @@ export interface Dictionary {
     photoBy: string;
     uploadedBy: string;
     exifInfo: string;
-    downloadWatermarked: string;
     downloadFullRes: string;
     download: string;
     photographicMetadata: string;

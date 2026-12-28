@@ -1,71 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
-  applyWatermarkTransformation,
   getThumbnailUrl,
   isTransformableMediaUrl,
   SUPPORTED_THUMBNAIL_EXTENSIONS,
 } from '../../src/lib/media/transformer';
-
-describe('applyWatermarkTransformation', () => {
-  const dummyBuffer = new Uint8Array([1, 2, 3, 4]).buffer;
-
-  it('uses Cloudflare env.IMAGES binding when available', async () => {
-    const mockResponse = new Response('fake-jpeg-bytes', {
-      headers: { 'Content-Type': 'image/jpeg' },
-    });
-
-    const mockOutput = {
-      response: vi.fn().mockResolvedValue(mockResponse),
-    };
-
-    const mockDraw = {
-      output: vi.fn().mockReturnValue(mockOutput),
-    };
-
-    const mockInput = {
-      draw: vi.fn().mockReturnValue(mockDraw),
-    };
-
-    const mockImagesBinding = {
-      input: vi.fn().mockReturnValue(mockInput),
-    };
-
-    const response = await applyWatermarkTransformation(
-      dummyBuffer,
-      'emre@emre.xyz',
-      {
-        imagesBinding: mockImagesBinding,
-        width: 1920,
-        height: 1080,
-      },
-    );
-
-    expect(mockImagesBinding.input).toHaveBeenCalled();
-    expect(mockInput.draw).toHaveBeenCalled();
-    expect(mockDraw.output).toHaveBeenCalledWith({
-      format: 'image/jpeg',
-      quality: 92,
-    });
-    expect(response).toBe(mockResponse);
-  });
-
-  it('gracefully falls back to SVG compositing when imagesBinding is absent', async () => {
-    const response = await applyWatermarkTransformation(
-      dummyBuffer,
-      'emre@emre.xyz',
-      {
-        width: 800,
-        height: 600,
-      },
-    );
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get('Content-Type')).toContain('image/svg+xml');
-    const text = await response.text();
-    expect(text).toContain('emre@emre.xyz');
-    expect(text).toContain('viewBox="0 0 800 600"');
-  });
-});
 
 describe('media.emre.xyz Thumbnail Transformations', () => {
   describe('isTransformableMediaUrl', () => {

@@ -27,11 +27,6 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 
 /**
- * Default watermark fallback label when no publisher profile metadata is resolved
- */
-export const DEFAULT_WATERMARK_FALLBACK = '@delirehberi';
-
-/**
  * Maximum acceptable clock drift in seconds for NIP-98 authorization events (+/- 60s)
  */
 export const NIP98_VALIDITY_WINDOW_SECONDS = 60;

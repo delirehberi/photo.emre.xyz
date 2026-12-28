@@ -19,7 +19,6 @@ This guide provides an end-to-end walkthrough for deploying your own instance of
                       │     Cloudflare Pages (SSR)      │
                       │  - Astro 5 SSR Runtime          │
                       │  - Cloudflare Cache API (SWR)   │
-                      │  - Planned: Edge Watermarking   │
                       └────────┬───────────────┬────────┘
                                │               │
        Nostr Queries & Events  │               │ Media Blobs (PUT/GET)
@@ -248,6 +247,5 @@ After deployment, verify that all systems operate correctly:
 
 These features are planned and are not part of a deployment yet:
 
-- **Watermarked downloads** (`/api/download/:hash`): no route exists. Downloads serve the original file.
 - **Prepaid Lightning fees** (100 / 100 / 21 sats with an admin exemption): the rate module exists, but no page uses it.
 - **Unlisted encrypted albums**: the generator exists, but no screen uses it.

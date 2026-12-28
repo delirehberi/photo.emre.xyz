@@ -20,7 +20,7 @@ Status key used in this report:
 The primary security surfaces audited are:
 
 1. Nostr event signature verification (`src/lib/nostr/pool.ts`)
-2. Cross-site scripting and content injection (`src/lib/nostr/sanitizer.ts`, `src/lib/media/watermark.ts`)
+2. Cross-site scripting and content injection (`src/lib/nostr/sanitizer.ts`)
 3. Admin challenge-response and replay limits (`src/lib/nostr/admin.ts`)
 4. Browser storage of the private key (nsec) and the wallet connection secret (`src/lib/security/`)
 5. Edge caching and response headers (`src/middleware.ts`, `src/lib/security/headers.ts`)
@@ -35,7 +35,7 @@ Three weaknesses are open: signed admin and cache-purge events can be replayed i
 | Threat Vector | Severity | Vulnerability Description | Mitigation Implemented | Audit Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **Forged Nostr Events** | Critical | Malicious relays or MITM injectors spoofing Kind 0, 31922, or 1063 events. | Schnorr signature check on a clean copy of each event (`toCleanEvent` and `isVerifiedEvent` in `src/lib/nostr/pool.ts`). Failing events are dropped. Tests: `tests/nostr/pool.test.ts`. | **Verified** (section 3.1) |
-| **XSS via User Content** | High | Malicious HTML or JavaScript in album titles, summaries, profile names, or EXIF metadata. | Tag stripping and HTML escaping in `src/lib/nostr/sanitizer.ts`, URL scheme allow-list in `sanitizeUrl`, XML escaping of watermark labels in `escapeXml` (not connected to the app yet, section 3.2). Two raw-HTML sinks exist: a locally generated QR code, and a JSON-LD data block that `serializeJsonLd` escapes. | **Partial** (section 3.5) |
+| **XSS via User Content** | High | Malicious HTML or JavaScript in album titles, summaries, profile names, or EXIF metadata. | Tag stripping and HTML escaping in `src/lib/nostr/sanitizer.ts`, URL scheme allow-list in `sanitizeUrl`. Two raw-HTML sinks exist: a locally generated QR code, and a JSON-LD data block that `serializeJsonLd` escapes. | **Partial** (section 3.5) |
 | **Admin Signature Replay Attack** | High | Re-sending a valid admin authorization event to `/api/admin/verify` or `/api/cache/invalidate`. | Signature, kind, URL, method and challenge checks, plus a timestamp window of 120 seconds (`ADMIN_CHALLENGE_TIMEOUT_SECONDS`). The server stores no used nonces, so a replay inside the window is accepted. | **Partial** (section 3.3) |
 | **Private Key (`nsec`) Exposure** | Critical | Memory leaks, accidental logging, or cleartext retention of keys. | Keys are encrypted at rest in browser storage (section 3.4). The reveal modal masks the key by default. | **Partial** (section 3.4, section 3.4.4) |
 | **Clickjacking & MIME Confusion** | Medium | Embedding gallery pages in frames, or MIME sniffing. | `X-Frame-Options: DENY`, `frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` in `SECURITY_HEADERS` (`src/lib/security/headers.ts`), set by `onRequest` in `src/middleware.ts`. | **Verified** (section 4) |
@@ -58,11 +58,7 @@ Three weaknesses are open: signed admin and cache-purge events can be replayed i
 
 ### 3.2 Dynamic Watermark SVG Injection Defense
 
-- **Implementation**: `src/lib/media/watermark.ts` (`resolveWatermarkLabel`, `escapeXml`, `createWatermarkBadgeSvg`) and `applyWatermarkTransformation` in `src/lib/media/transformer.ts`.
-- **Status in the app**: not connected. Only the tests call this code, no download route exists, and the gallery serves the original Blossom file. This section reviews the code for when it is connected.
-- **Review**: `resolveWatermarkLabel` chooses the label from `nip05`, then `displayName`, then `name`, with a fallback default. `createWatermarkBadgeSvg` passes the label through `escapeXml`, which replaces `&`, `<`, `>`, `"` and `'`. A profile name such as `<script>alert(1)</script>` therefore appears as text inside the SVG.
-- **Tests**: `tests/media/watermark.test.ts`: "prioritizes nip05 over displayName and name", "escapes XML special characters safely", and "generates a valid SVG badge with escaped label". `tests/security/security-audit.test.ts`: "escapes XML/SVG entities in watermark strings to prevent SVG injection".
-- **Finding**: **Verified** for the watermark label in the library code. No page or endpoint uses it yet.
+- **Status**: removed. The watermark code was never connected to the app and has been deleted. The app generates no SVG from profile data, so this attack surface does not exist.
 
 ### 3.3 Admin Challenge-Response Cryptography
 
@@ -204,6 +200,6 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 
 ## 6. Conclusion
 
-The core cryptographic checks hold: relay events are verified on a clean copy, the admin signature and its time window are checked, the watermark code, which the app does not use yet, escapes its label, and the private key and wallet secret are encrypted in browser storage with a non-extractable key. The encryption protects stored values against tampering and against inspection of the storage contents. It does not protect against script that runs on the page, against someone with access to the browser profile, or against memory inspection.
+The core cryptographic checks hold: relay events are verified on a clean copy, the admin signature and its time window are checked, and the private key and wallet secret are encrypted in browser storage with a non-extractable key. The encryption protects stored values against tampering and against inspection of the storage contents. It does not protect against script that runs on the page, against someone with access to the browser profile, or against memory inspection.
 
 The open findings in section 5 are real and not yet fixed. This report no longer states that no high or critical issues remain.

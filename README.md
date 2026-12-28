@@ -80,7 +80,6 @@ Every photo event stores image dimensions in its NIP-94 `dim` tag (e.g. `1600x10
 
 ## 🗺️ Planned (Not Available Yet)
 
-- **Watermarked downloads** (`/api/download/:hash`): no route exists. The watermark module is not imported by any page, and the download button serves the original file.
 - **Prepaid Lightning fees** (100 sats per organisation, 100 per album, 21 per photo, with an admin exemption): the rate module exists, but no page uses the payment gate. Creating and uploading are free today.
 - **Unlisted encrypted albums**: the unlisted ID generator is not used by any screen.
 

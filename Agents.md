@@ -82,15 +82,14 @@ Key Responsibilities & Rules:
 
 ---
 
-### 2.3 Media & Blossom Watermark Agent
+### 2.3 Media & Blossom Agent
 
 ```markdown
 Role: Decentralized Storage & Media Processing Specialist
-Objective: Manage direct-to-Blossom client uploads, SHA-256 verification, EXIF dimension extraction, and dynamic content-owner watermarking via Cloudflare Workers.
+Objective: Manage direct-to-Blossom client uploads, SHA-256 verification, and EXIF dimension extraction.
 
 Primary Domain:
 - Media Backend: Private Blossom serverless (`https://media.emre.xyz`, powered by `Nostr-org-tr/blossom-serverless`)
-- Edge Processing: Cloudflare Worker image routing (`/api/download/:hash`)
 - Protocols: Blossom HTTP API (PUT / GET / HEAD / LIST), NIP-98 HTTP Auth, Web Crypto API
 
 Key Responsibilities & Rules:
@@ -101,16 +100,6 @@ Key Responsibilities & Rules:
      - `kind: 27235`
      - `tags: [["u", "https://media.emre.xyz/upload"], ["method", "PUT"], ["x", "<sha256>"]]`
    - Upload directly to `https://media.emre.xyz/upload` via `PUT` with `Authorization: Nostr <base64>`.
-2. Dynamic Content-Owner Watermarking Endpoint (`/api/download/:hash`):
-   - Locate the photo event on `wss://relay.emre.xyz`.
-   - Identify the content owner (photo uploader `event.pubkey`).
-   - Query owner's Kind 0 profile to resolve watermark label hierarchy:
-     1. `profile.nip05`
-     2. `profile.display_name`
-     3. `profile.name`
-     4. Default fallback: `"@delirehberi"`
-   - Apply clean, semi-transparent watermark badge to the bottom-right corner of the image using edge Canvas/SVG streaming.
-   - Return watermarked image with `Content-Disposition: attachment; filename="..."`.
 ```
 
 ---

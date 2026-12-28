@@ -21,15 +21,15 @@
 │ Primary: wss://relay.emre.xyz        │     │ Primal default │    └────────────────┘
 │ Global:  wss://relay.damus.io        │     └───────┬────────┘
 │          wss://relay.primal.net      │             │
-│          wss://nos.lol               │             │ Content Stream
-└──────────────────┬───────────────────┘             ▼
-                   │ Fetch / SWR        ┌────────────────────────────┐
-                   ▼                    │ Planned Edge Worker        │
-┌──────────────────────────────────────┐│ /api/download/[hash]       │
-│        Cloudflare Pages (SSR)        ││ - Dynamic Content-Owner    │
-│  - Cloudflare Cache API (SWR)        ││   Watermark Overlay        │
-│  - HTML & Metadata Pre-rendering     ││ - Resizing & Streaming     │
-└──────────────────────────────────────┘└────────────────────────────┘
+│          wss://nos.lol               │
+└──────────────────┬───────────────────┘
+                   │ Fetch / SWR
+                   ▼
+┌──────────────────────────────────────┐
+│        Cloudflare Pages (SSR)        │
+│  - Cloudflare Cache API (SWR)        │
+│  - HTML & Metadata Pre-rendering     │
+└──────────────────────────────────────┘
 ```
 
 ### 1.1 Zero-Database Architecture (Relay as Single Source of Truth)
@@ -45,11 +45,6 @@
 - **Server Choice**: users pick a curated server (`blossom.primal.net`, `media.nostr.org.tr` for community members, `media.emre.xyz` for authorized organisations, `cdn.satellite.earth`, `nostr.download`), add a custom URL, or use the servers in their Kind 10063 list.
 - **Content Addressing**: blobs are named by SHA-256 (`https://<server>/<sha256>`). The hash is computed in the browser before upload.
 - **Authorization**: uploads and deletes send a Kind 24242 (BUD-11) event. If the server rejects it, the client retries with NIP-98 (Kind 27235).
-- **Planned: Dynamic Content-Owner Watermarking**:
-  - Download route: `/api/download/:hash?album=:album_id`. Not implemented: no route exists, and the watermark module is not imported by any page.
-  - Resolution chain (planned):
-    $$\text{Watermark Label} = \text{Publisher NIP-05} \;\lor\; \text{Kind 0 Display Name} \;\lor\; \text{Kind 0 Name} \;\lor\; \text{"@delirehberi"}$$
-  - Intended rendering: Cloudflare Worker edge streaming with Canvas/SVG compositing.
 
 ### 1.3 Nostr Event Data Specifications
 
@@ -98,7 +93,7 @@ On `/album/[id]`:
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Foundation & Storybook Design System | Astro SSR, Cloudflare Pages adapter, Tailwind CSS, Radix UI primitives, Storybook setup, Makefile | Initial setup |
 | **Phase 2** | Nostr Relay Engine & Data Modeling | Relay mesh client, event schemas (Kind 0, 20, 31922, 31923, 31924, 1063), official vs. community partition | Phase 1 |
-| **Phase 3** | Blossom Media & Edge Watermarking | Blossom client with server choice, Kind 24242 upload auth with NIP-98 fallback, watermarking (planned) | Phase 2 |
+| **Phase 3** | Blossom Media Pipeline | Blossom client with server choice, Kind 24242 upload auth with NIP-98 fallback | Phase 2 |
 | **Phase 4** | Authentication & Admin Keypair Creator | NIP-07 extension & NIP-46 Bunker login, Admin keypair generator (`nsec`/`npub`) with one-time reveal modal | Phase 3 |
 | **Phase 5** | Lightning Monetization | WebLN, NWC and LNURL organisation zaps and photo tips (available); prepaid 100/100/21 sat enforcement (planned) | Phase 4 |
 | **Phase 6** | Frontend Gallery, Lightbox & Polish | CLS-free dual-section Masonry layout (`dim` aspect ratios), Lightbox with EXIF viewer, Storybook coverage | Phase 5 |
@@ -127,20 +122,13 @@ On `/album/[id]`:
   - Filter by `event.pubkey === album.pubkey`.
 - [ ] Support unlisted album resolutions (randomized high-entropy `d` tags and NIP-44 client decryption). Planned: the generator exists, but no screen uses it.
 
-### Phase 3: Blossom Media Pipeline & Watermarking
+### Phase 3: Blossom Media Pipeline
 - [x] Configure the Blossom HTTP client with server choice:
   - Default `https://blossom.primal.net`, curated servers, custom URLs, and servers from the user's Kind 10063 list.
   - Client-side SHA-256 checksum calculation (`crypto.subtle.digest`).
   - Kind 24242 (BUD-11) upload and delete authorization, with NIP-98 (Kind `27235`) fallback.
   - Direct HTTP `PUT` blob upload with progress reporting.
 - [x] Extract image dimensions (`dim`) client-side prior to upload for inclusion in the event.
-- [ ] Planned: Cloudflare Worker edge route `/api/download/:hash`:
-  - Resolve content owner pubkey from the corresponding Kind 20 / 31922 event.
-  - Fetch Kind 0 metadata for the owner from `wss://relay.emre.xyz` or global relays.
-  - Determine watermark string: `nip05 || display_name || name || "@delirehberi"`.
-  - Stream image with dynamic SVG/Canvas watermark stamped onto bottom-right corner using Cloudflare Image Transformers.
-  - Set aggressive edge cache headers (`Cache-Control: public, max-age=31536000, immutable`).
-  - Status: not implemented. The watermark module (`src/lib/media/watermark.ts`) is not imported by any page.
 
 ### Phase 4: Authentication, Admin Panel & Account Creator
 - [x] Implement cryptographic login options:
@@ -175,7 +163,7 @@ On `/album/[id]`:
   - Full-screen view using Radix Dialog.
   - EXIF viewer (shutter speed, ISO, aperture, camera model).
   - Deep-linkable URLs (`/album/:id?photo=:hash`).
-  - Download button for the original file. The watermarked download is planned (Phase 3).
+  - Download button for the original file.
 - [x] Build mobile upload drawer (Radix Sheet/Dialog) with multi-file queue and progress tracking.
 - [x] Create Storybook stories for every component state:
   - `PhotoCard` (default, loading, error, community badge).

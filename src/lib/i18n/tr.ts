@@ -521,7 +521,6 @@ export const trDictionary: Dictionary = {
     photoBy: 'Fotoğraf: {name}',
     uploadedBy: 'Yükleyen: {name}',
     exifInfo: 'EXIF Bilgisi',
-    downloadWatermarked: 'İndir',
     downloadFullRes: 'İndir',
     download: 'İndir',
     photographicMetadata: 'Fotoğrafik Meta Veriler',

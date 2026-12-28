@@ -517,7 +517,6 @@ export const enDictionary: Dictionary = {
     photoBy: 'Photo by {name}',
     uploadedBy: 'Uploaded by {name}',
     exifInfo: 'EXIF Info',
-    downloadWatermarked: 'Download',
     downloadFullRes: 'Download',
     download: 'Download',
     photographicMetadata: 'Photographic Metadata',

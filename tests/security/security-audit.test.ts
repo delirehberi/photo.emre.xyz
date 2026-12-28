@@ -14,7 +14,6 @@ import {
   createAdminChallengeTemplate,
 } from '../../src/lib/nostr/admin';
 import { generateNostrKeypair } from '../../src/lib/nostr/keys';
-import { escapeXml } from '../../src/lib/media/watermark';
 import type { NostrEvent } from '../../src/lib/nostr/types';
 
 describe('Security & Cryptography Invariants Audit', () => {
@@ -80,16 +79,6 @@ describe('Security & Cryptography Invariants Audit', () => {
       const cleaned = sanitizeText(malicious);
       expect(cleaned).not.toContain('<script>');
       expect(cleaned).toBe('Event Title stealCookies()');
-    });
-
-    it('escapes XML/SVG entities in watermark strings to prevent SVG injection', () => {
-      const malicious = '<text font-size="100">Hacked</text>&"\'';
-      const escaped = escapeXml(malicious);
-      expect(escaped).toBe(
-        '&lt;text font-size=&quot;100&quot;&gt;Hacked&lt;/text&gt;&amp;&quot;&apos;',
-      );
-      expect(escaped).not.toContain('<text');
-      expect(escaped).not.toContain('>');
     });
   });
 
