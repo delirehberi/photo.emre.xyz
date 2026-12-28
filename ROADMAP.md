@@ -38,7 +38,6 @@
   - **Primary Relay (`wss://relay.emre.xyz`)**: first entry in the default relay list.
   - **Global Relay Federation (code default)**: `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social`. Queried in parallel with deduplication.
   - **Override**: `PUBLIC_DEFAULT_RELAYS` replaces the whole list. The repository's `wrangler.jsonc` sets its own list.
-- **Cache Relay**: `wss://cache.nostr.org.tr` (`DEFAULT_CACHE_RELAY`) is used for read queries by default. `PUBLIC_USE_CACHE_RELAY=false` turns it off; `PUBLIC_CACHE_RELAY_URL` changes the endpoint.
 - **Edge Cache**: Cloudflare Cache API + `stale-while-revalidate` (SWR) headers cache public SSR routes and read-only endpoints at edge locations.
 
 ### 1.2 Media Infrastructure (Blossom)
@@ -98,7 +97,7 @@ On `/album/[id]`:
 | Phase | Milestone Name | Key Focus Areas | Dependencies |
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Foundation & Storybook Design System | Astro SSR, Cloudflare Pages adapter, Tailwind CSS, Radix UI primitives, Storybook setup, Makefile | Initial setup |
-| **Phase 2** | Nostr Relay Engine & Data Modeling | Relay mesh client, cache relay, event schemas (Kind 0, 20, 31922, 31923, 31924, 1063), official vs. community partition | Phase 1 |
+| **Phase 2** | Nostr Relay Engine & Data Modeling | Relay mesh client, event schemas (Kind 0, 20, 31922, 31923, 31924, 1063), official vs. community partition | Phase 1 |
 | **Phase 3** | Blossom Media & Edge Watermarking | Blossom client with server choice, Kind 24242 upload auth with NIP-98 fallback, watermarking (planned) | Phase 2 |
 | **Phase 4** | Authentication & Admin Keypair Creator | NIP-07 extension & NIP-46 Bunker login, Admin keypair generator (`nsec`/`npub`) with one-time reveal modal | Phase 3 |
 | **Phase 5** | Lightning Monetization | WebLN, NWC and LNURL organisation zaps and photo tips (available); prepaid 100/100/21 sat enforcement (planned) | Phase 4 |
@@ -118,7 +117,6 @@ On `/album/[id]`:
 - [x] Configure default relay list (code default, overridable with `PUBLIC_DEFAULT_RELAYS`):
   - Primary: `wss://relay.emre.xyz`
   - Global: `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social`
-- [x] Route read queries through the cache relay `wss://cache.nostr.org.tr` by default (`PUBLIC_USE_CACHE_RELAY`).
 - [x] Implement parallel querying with timeout deduplication (`SimplePool`) and fastest-first response resolution.
 - [x] Build type-safe event schemas:
   - Organization Profile (Kind `0`).

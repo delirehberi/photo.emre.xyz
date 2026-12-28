@@ -166,7 +166,6 @@ export const trDictionary: Dictionary = {
     photosCaption: 'NIP-94 içerik kaydı',
     relayMeshTitle: 'Röle Ağı Durumu',
     relaysOnline: '{online}/{total} Çevrim İçi',
-    cacheRelayLabel: 'Okuma Önbellek Rölesi (Toplu Üst Röleler)',
     primaryRelayLabel: 'Ana Çapa Rölesi (Yazma Korumalı)',
     publicRelayLabel: 'Genel Açık Röle',
     blossomServerTitle: 'Blossom Medya Sunucusu',

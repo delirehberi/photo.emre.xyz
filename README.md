@@ -48,7 +48,6 @@ Binary assets (high-resolution JPEG, PNG, WEBP) are stored on content-addressed 
 ### 3. Relay Topology
 - **Primary Anchor Relay (`wss://relay.emre.xyz`)**: first entry in the default relay list.
 - **Federated Relay Pool (code default)**: `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social`. Organisations broadcast their Kind 0 profiles and Kind 31922 / 31923 event albums to these relays.
-- **Cache Relay (`wss://cache.nostr.org.tr`)**: read queries go through this relay by default. Set `PUBLIC_USE_CACHE_RELAY=false` to turn it off.
 - `PUBLIC_DEFAULT_RELAYS` replaces the whole default list. The deployed `wrangler.jsonc` sets its own shorter list.
 - The platform queries relays simultaneously using timeout racing.
 
@@ -68,7 +67,6 @@ Every photo event stores image dimensions in its NIP-94 `dim` tag (e.g. `1600x10
 - **Blossom uploads**: Kind 24242 (BUD-11) authorization with a NIP-98 fallback.
 - **Choice of Blossom server**: `blossom.primal.net` by default, curated servers, custom URLs, and servers from a user's Kind 10063 list.
 - **Monthly calendar lists**: Kind 31924 NIP-52 lists for the events page.
-- **Cache relay**: reads go through `wss://cache.nostr.org.tr` by default.
 - **Photo and album management**: uploaders can delete their own photos. Album owners can edit details and pick a cover photo. Editing keeps the album's kind and identifier.
 - **Older events on demand**: `/events/older` returns earlier calendar windows, which the events page requests when asked.
 - **Admin and public metrics**: the admin dashboard shows live metrics and relay/media checks. `/stats` returns public telemetry as JSON.

@@ -146,8 +146,6 @@ PUBLIC_DEFAULT_RELAYS=wss://relay.yourdomain.xyz,wss://relay.damus.io,wss://rela
 | :--- | :--- | :--- | :--- |
 | `PUBLIC_ADMIN_PUBKEY` | `src/lib/nostr/config.ts` | `DEFAULT_ADMIN_PUBKEY` (the project author's key) | Grants `/admin` access and admin cache purges. **Set your own key.** |
 | `PUBLIC_DEFAULT_RELAYS` | `src/lib/nostr/config.ts` | `wss://relay.emre.xyz`, `wss://purplepag.es`, `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://relay.snort.social` | Relay list for reads and publishing. Only `ws://` and `wss://` entries are kept. |
-| `PUBLIC_CACHE_RELAY_URL` | `src/lib/nostr/config.ts` | `wss://cache.nostr.org.tr` | Read-cache relay endpoint. |
-| `PUBLIC_USE_CACHE_RELAY` | `src/lib/nostr/config.ts` | `true` | Set `false` to send reads straight to the relay list. |
 | `PUBLIC_PLATFORM_LUD16` | `src/lib/lightning/config.ts` | `delirehberi@emre.xyz` | Platform Lightning address, the default recipient in `src/lib/lightning/lnurl.ts`. Set your own before you enable paid features. |
 | `PUBLIC_TEST_MODE` | `src/lib/lightning/config.ts` | `true` (any value other than `false`) | While not `false`, platform fees are 0 sats. Has no effect on pages today, because the payment gate is not connected. |
 
@@ -196,8 +194,6 @@ make deploy
    - Recommended software: `strfry` or `nostr-rs-relay`.
 2. **Federated Global Relays (`wss://relay.damus.io`, `wss://relay.primal.net`, `wss://nos.lol`)**:
    - Provide redundancy and censorship-resistant discoverability worldwide.
-3. **Cache Relay (`wss://cache.nostr.org.tr`)**:
-   - Read queries use it by default. Set `PUBLIC_USE_CACHE_RELAY=false` to turn it off, or `PUBLIC_CACHE_RELAY_URL` to use your own.
 
 ### Event Kinds Checklist:
 - **Kind 0**: Organization profile & NIP-05 verification.

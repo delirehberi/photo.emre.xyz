@@ -166,7 +166,6 @@ export const enDictionary: Dictionary = {
     photosCaption: 'NIP-94 content records',
     relayMeshTitle: 'Relay Mesh Status',
     relaysOnline: '{online}/{total} Online',
-    cacheRelayLabel: 'Read Cache Relay (Aggregated Upstream)',
     primaryRelayLabel: 'Primary Anchor Relay (Write Protected)',
     publicRelayLabel: 'Public Open Relay',
     blossomServerTitle: 'Blossom Media Server',

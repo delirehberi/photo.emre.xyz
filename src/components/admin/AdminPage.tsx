@@ -42,12 +42,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import {
-  PRIMARY_RELAY,
-  GLOBAL_RELAYS,
-  CACHE_RELAY_URL,
-  ADMIN_PUBKEY,
-} from '@/lib/nostr/config';
+import { PRIMARY_RELAY, GLOBAL_RELAYS, ADMIN_PUBKEY } from '@/lib/nostr/config';
 import { pubkeyToNpub } from '@/lib/nostr/keys';
 
 const STATS_PATH = '/stats';
@@ -56,11 +51,7 @@ const RELAY_PROBE_TIMEOUT_MS = 5000;
 const MEDIA_PROBE_TIMEOUT_MS = 5000;
 const LOADING_PLACEHOLDER = '…';
 const UNAVAILABLE_PLACEHOLDER = '—';
-const RELAY_ENDPOINTS: readonly string[] = [
-  CACHE_RELAY_URL,
-  PRIMARY_RELAY,
-  ...GLOBAL_RELAYS,
-];
+const RELAY_ENDPOINTS: readonly string[] = [PRIMARY_RELAY, ...GLOBAL_RELAYS];
 
 const platformStatsSchema = z.object({
   status: z.literal('ok'),
@@ -592,23 +583,6 @@ function AdminDashboardContent() {
                 </div>
 
                 <div className="space-y-2 text-xs">
-                  {/* Read Cache Relay */}
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-indigo-50/50 border border-indigo-200/60">
-                    <div>
-                      <span className="font-semibold text-zinc-900 block">
-                        {CACHE_RELAY_URL}
-                      </span>
-                      <span className="text-[10px] text-indigo-800">
-                        {t.admin.cacheRelayLabel}
-                      </span>
-                    </div>
-                    <RelayStatusBadge
-                      probe={relayProbes?.[CACHE_RELAY_URL]}
-                      onlineClassName="text-[10px] px-1.5 py-0.5 bg-indigo-600 text-white"
-                      labels={t.admin}
-                    />
-                  </div>
-
                   {/* Primary Relay */}
                   <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/60">
                     <div>

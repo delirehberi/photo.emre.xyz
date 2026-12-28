@@ -271,11 +271,9 @@ describe('RelayPoolManager', () => {
     } as unknown as SimplePool;
 
     const manager = new RelayPoolManager(poolWithSubscribe);
-    const result = await manager.queryOne(
-      ['wss://relay.emre.xyz'],
-      { ids: [event.id] },
-      { useCacheRelay: false },
-    );
+    const result = await manager.queryOne(['wss://relay.emre.xyz'], {
+      ids: [event.id],
+    });
 
     expect(result).not.toBeNull();
     expect(result?.id).toBe(event.id);
@@ -319,7 +317,7 @@ describe('RelayPoolManager', () => {
     const result = await manager.queryOne(
       ['wss://fast-relay.example', 'wss://slow-relay.example'],
       { kinds: [0] },
-      { timeoutMs: 200, useCacheRelay: false },
+      { timeoutMs: 200 },
     );
 
     expect(result).not.toBeNull();
@@ -363,7 +361,7 @@ describe('RelayPoolManager', () => {
     const result = await manager.queryOne(
       ['wss://relay.emre.xyz'],
       { kinds: [31922], '#d': ['album-1'] },
-      { timeoutMs: 200, useCacheRelay: false },
+      { timeoutMs: 200 },
     );
 
     expect(result?.id).toBe(expected.id);
@@ -395,7 +393,7 @@ describe('RelayPoolManager', () => {
     const result = await manager.queryOne(
       ['wss://live-relay.example', 'wss://dead-relay.example'],
       { kinds: [31923], '#d': ['album-live'] },
-      { timeoutMs: 50, useCacheRelay: false },
+      { timeoutMs: 50 },
     );
     const elapsed = Date.now() - started;
 
@@ -438,7 +436,7 @@ describe('RelayPoolManager', () => {
     const result = await manager.queryOne(
       ['wss://relay.emre.xyz'],
       { ids: [first.id] },
-      { timeoutMs: 200, useCacheRelay: false },
+      { timeoutMs: 200 },
     );
 
     expect(result?.id).toBe(first.id);

@@ -145,7 +145,6 @@ export interface Dictionary {
     photosCaption: string;
     relayMeshTitle: string;
     relaysOnline: string;
-    cacheRelayLabel: string;
     primaryRelayLabel: string;
     publicRelayLabel: string;
     blossomServerTitle: string;
