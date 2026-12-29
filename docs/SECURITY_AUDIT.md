@@ -158,7 +158,7 @@ The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/
 ### 4.2 Current headers (quoted from `SECURITY_HEADERS`)
 
 ```http
-Content-Security-Policy: default-src 'self' https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https:; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https:; style-src-elem 'self' 'unsafe-inline' https:;
+Content-Security-Policy: default-src 'self' https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https:; style-src-elem 'self' 'unsafe-inline' https:;
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
 X-XSS-Protection: 1; mode=block
@@ -178,7 +178,11 @@ The policy has two sources.
 1. **Fallback policy** (`SECURITY_HEADERS['Content-Security-Policy']`). `script-src` is exactly `'self'`. It has no `'unsafe-inline'`, no `'unsafe-eval'` and no `https:`. The test "allows only self-hosted scripts in the fallback policy" asserts this.
 2. **Astro policy** (`experimental.csp` in `astro.config.mjs`, built from `ASTRO_CSP_DIRECTIVES`). It sets `algorithm: 'SHA-256'`, `scriptDirective.resources: ["'self'"]` with `strictDynamic: false`, so Astro adds a hash for each generated inline script, and `styleDirective.resources: ["'self'", "'unsafe-inline'", 'https:']`.
 
-Astro decides which policy reaches the browser for each HTML response. This revision did not run a build or inspect a deployed response, so it does not confirm the exact header with hashes. The fallback header in section 4.2 is the policy the middleware sets when Astro does not set one.
+Astro decides which policy reaches the browser for each HTML response. The header below came from `make build` followed by `npx wrangler pages dev ./dist`, requesting `GET /` (2026-12-26). Hashes depend on the page's inline scripts and styles, so other routes may list different hashes. The fallback header in section 4.2 is the policy the middleware sets when Astro does not set one.
+
+```http
+content-security-policy: default-src 'self' https:;img-src 'self' data: blob: https:;connect-src 'self' https: wss:;font-src 'self' data: https:;object-src 'none';base-uri 'self';form-action 'self';frame-ancestors 'none'; style-src-elem 'self' 'unsafe-inline' https:; script-src 'self' 'sha256-BF0290pkb3jxQsE7z00xR8Imp8X34FLC88L0lkMnrGw=' 'sha256-QzWFZi+FLIx23tnm9SBU4aEgx4x8DsuASP07mfqol/c=' 'sha256-0chmwFk0zaA528yFfGV7J9ppIpdfTPPULncDF3WG7Zs=' 'sha256-eIXWvAmxkr251LJZkjniEK5LcPF3NkapbJepohwYRIc=' 'sha256-Q2BPg90ZMplYY+FSdApNErhpWafg2hcRRbndmvxuL/Q=' 'sha256-U7a72oKuFFz8D7GUHLA1NZ0ciymHmDOc9T9aVDg2rWU=' 'sha256-p9VbHs/ClkQc+x63XdUjvCAgeWxA4ZGvpebJtMn9jbs='; style-src 'self' 'unsafe-inline' https: 'sha256-vv9IoKo7BSLbWcUHr3tNmfNVmm5L/9Cfn2H6LMk7/ow=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
+```
 
 `STYLE_SRC_ELEM_DIRECTIVE` exists because Radix dialogs insert `<style>` elements at runtime. Astro's style hashes would otherwise make browsers ignore `'unsafe-inline'` for those elements. The test "keeps Radix style elements allowed without weakening script-src" checks that `style-src-elem` allows them without changing `script-src`.
 
@@ -186,8 +190,8 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 
 - `'unsafe-inline'` in `style-src` and `style-src-elem`, both in the fallback policy and in the Astro style directive. Inline styles are allowed.
 - `https:` as a source in `default-src`, `img-src`, `connect-src`, `font-src`, `style-src` and `style-src-elem`. Any HTTPS origin may be loaded for images, fonts, styles and connections. The relay and Blossom connections need broad `wss:` and `https:` access, so the policy is wide by design.
-- `default-src` is not `'none'`. Directives that have no entry of their own, such as `object-src`, fall back to `'self' https:`. No `object-src 'none'` is set.
-- No `base-uri` directive is set, so a `<base>` element could redirect relative URLs. No `form-action` is set.
+- `default-src` is not `'none'`. Directives without their own entry, such as `media-src` and `worker-src`, fall back to `'self' https:`.
+- `object-src 'none'`, `base-uri 'self'` and `form-action 'self'` are set in both policies. No directive was left out: every form in `src` submits through an `onSubmit` handler with `preventDefault`, and no `<base>`, `<object>` or `<embed>` element is used.
 - `script-src` does not include `https:` or `'unsafe-inline'` in either policy, so script injection is limited to the generated hashes and same-origin files.
 
 ---
@@ -196,8 +200,7 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 
 The replay finding from PHO-28 is closed by PHO-41 (section 3.3).
 
-1. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
-2. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
+1. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN.
 
 ---
 

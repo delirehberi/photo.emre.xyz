@@ -11,6 +11,9 @@ export const CSP_DIRECTIVES = [
   "img-src 'self' data: blob: https:",
   "connect-src 'self' https: wss:",
   "font-src 'self' data: https:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
   "frame-ancestors 'none'",
 ] as const;
 
@@ -34,7 +37,10 @@ export const ASTRO_CSP_DIRECTIVES = [
   CSP_DIRECTIVES[1],
   CSP_DIRECTIVES[2],
   CSP_DIRECTIVES[3],
-  `${CSP_DIRECTIVES[4]}; ${STYLE_SRC_ELEM_DIRECTIVE}`,
+  CSP_DIRECTIVES[4],
+  CSP_DIRECTIVES[5],
+  CSP_DIRECTIVES[6],
+  `${CSP_DIRECTIVES[7]}; ${STYLE_SRC_ELEM_DIRECTIVE}`,
 ] as const;
 
 export const SECURITY_HEADERS: Record<string, string> = {

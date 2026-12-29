@@ -54,6 +54,24 @@ describe('Security & Cryptography Invariants Audit', () => {
       );
     });
 
+    it('blocks plugins, base tag hijacking and cross-origin form posts in both policies', () => {
+      const required = [
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ];
+      const fallback = SECURITY_HEADERS['Content-Security-Policy']
+        .split(';')
+        .map((directive) => directive.trim());
+      const astro = ASTRO_CSP_DIRECTIVES.join('; ')
+        .split(';')
+        .map((directive) => directive.trim());
+      for (const directive of required) {
+        expect(fallback).toContain(directive);
+        expect(astro).toContain(directive);
+      }
+    });
+
     it('keeps malicious metadata inside its JSON-LD data block', () => {
       const metadata = {
         name: '</ScRiPt><script src="https://attacker.example/x.js"></script>',
