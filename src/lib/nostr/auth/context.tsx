@@ -30,12 +30,12 @@ import {
   preparePrivateKey,
   restorePrivateKeySession,
 } from '../../security/private-key-session';
+import { bunkerUriSession } from '../../security/bunker-session';
 import { clearStoredNWC, getStoredNWC } from '../../lightning/nwc';
 
 const STORAGE_KEYS = {
   TYPE: 'photo_auth_type',
   PUBKEY: 'photo_auth_pubkey',
-  BUNKER_URI: 'photo_auth_bunker_uri',
 } as const;
 
 export const AUTH_CHANGE_EVENT = 'photo:auth:change';
@@ -213,8 +213,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (window.localStorage) {
         window.localStorage.removeItem(STORAGE_KEYS.TYPE);
         window.localStorage.removeItem(STORAGE_KEYS.PUBKEY);
-        window.localStorage.removeItem(STORAGE_KEYS.BUNKER_URI);
       }
+      bunkerUriSession.remove();
       privateKeySession.remove();
     }
   }, []);
@@ -312,6 +312,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const isUserAdmin = isAdmin(pubkey);
 
       const authUser = buildAuthUser(pubkey, 'nip46', isUserAdmin);
+      // Fails the login rather than falling back to plain text.
+      await bunkerUriSession.write(bunkerUri);
 
       const newState: SharedAuthState = {
         user: authUser,
@@ -329,7 +331,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(STORAGE_KEYS.TYPE, 'nip46');
         window.localStorage.setItem(STORAGE_KEYS.PUBKEY, pubkey);
-        window.localStorage.setItem(STORAGE_KEYS.BUNKER_URI, bunkerUri);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -378,6 +379,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       });
 
       const authUser = buildAuthUser(pubkey, 'nip46', isUserAdmin);
+      // Fails the login rather than falling back to plain text.
+      await bunkerUriSession.write(bunkerUri);
 
       const newState: SharedAuthState = {
         user: authUser,
@@ -395,7 +398,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(STORAGE_KEYS.TYPE, 'nip46');
         window.localStorage.setItem(STORAGE_KEYS.PUBKEY, pubkey);
-        window.localStorage.setItem(STORAGE_KEYS.BUNKER_URI, bunkerUri);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -556,10 +558,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     const savedType = window.localStorage?.getItem(STORAGE_KEYS.TYPE);
     const savedPubkey = window.localStorage?.getItem(STORAGE_KEYS.PUBKEY);
-    const savedBunkerUri = window.localStorage?.getItem(
-      STORAGE_KEYS.BUNKER_URI,
-    );
     if (savedType !== 'privateKey') privateKeySession.remove();
+    if (savedType !== 'nip46') bunkerUriSession.remove();
     if (savedType === 'privateKey') {
       return restorePrivateKeySession(loginWithPrivateKey, () => {
         clearStorage();
@@ -592,8 +592,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }, 100);
         return () => clearInterval(interval);
       }
-    } else if (savedType === 'nip46' && savedBunkerUri) {
-      loginWithBunker(savedBunkerUri).catch(() => clearStorage());
+    } else if (savedType === 'nip46') {
+      let cancelled = false;
+      bunkerUriSession
+        .read()
+        .then((bunkerUri) => {
+          if (cancelled) return;
+          if (!bunkerUri) throw new Error('Saved bunker session is missing');
+          return loginWithBunker(bunkerUri);
+        })
+        .catch(() => {
+          if (!cancelled) clearStorage();
+        });
+      return () => {
+        cancelled = true;
+      };
     } else if (savedType === 'readOnly' && savedPubkey) {
       loginReadOnly(savedPubkey).catch(() => clearStorage());
     } else {

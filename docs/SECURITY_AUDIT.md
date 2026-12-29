@@ -26,7 +26,7 @@ The primary security surfaces audited are:
 5. Edge caching and response headers (`src/middleware.ts`, `src/lib/security/headers.ts`)
 6. Blossom NIP-98 authorization (`src/lib/blossom/auth.ts`)
 
-Three weaknesses are open: signed admin and cache-purge events can be replayed inside their time window, the remote signer (bunker) login URI is stored in plain text, and the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources. One check is also outstanding: the policy that Astro sends in a production build. Section 5 lists all four.
+Two weaknesses are open: signed admin and cache-purge events can be replayed inside their time window, and the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources. One check is also outstanding: the policy that Astro sends in a production build. Section 5 lists all three. The remote signer (bunker) login URI was stored in plain text and is now encrypted (section 3.4.1).
 
 ---
 
@@ -80,9 +80,9 @@ This section covers two secrets: the private key (nsec or hex secret) used for a
 | :--- | :--- | :--- | :--- |
 | nsec login (hex secret) | `loginWithPrivateKey` in `src/lib/nostr/auth/context.tsx` through `privateKeySession.write` | `sessionStorage`, under `photo_auth_session_sec_encrypted` (`src/lib/security/private-key-session.ts`) | Current tab session. Removed on logout and when switching to another login type. |
 | NWC connection string | `storeNWC` in `src/lib/lightning/nwc.ts` | `localStorage`, under `photo_emre_xyz_nwc_connection` (`NWC_STORAGE_KEY` in `src/lib/lightning/config.ts`) | Persists until the user disconnects, or logs out (`logout` clears it through `clearStoredNWC`). |
-| Bunker URI (NIP-46 login) | `loginWithBunker` and `loginWithNip46Signer` in `src/lib/nostr/auth/context.tsx` | `localStorage`, under `photo_auth_bunker_uri`, **in plain text** | Persists until logout. See section 5. |
+| Bunker URI (NIP-46 login) | `loginWithBunker` and `loginWithNip46Signer` in `src/lib/nostr/auth/context.tsx` | `localStorage`, under `photo_auth_bunker_uri_encrypted` (`src/lib/security/bunker-session.ts`). The login functions write it before the signed-in state is published; if encryption fails, the login fails. | Persists until logout. Removed on logout and when the saved login type is not NIP-46. |
 
-Both encrypted secrets use `EncryptedSecretStorage` (`src/lib/security/encrypted-storage.ts`). On each read, a legacy plaintext value is re-encrypted and the plaintext copy is removed. If encryption fails, the plaintext is not kept, and the user must sign in again.
+The three encrypted secrets use `EncryptedSecretStorage` (`src/lib/security/encrypted-storage.ts`). On each read, a legacy plaintext value (including an old `photo_auth_bunker_uri`) is re-encrypted and the plaintext copy is removed. If encryption fails, the plaintext is not kept, and the user must sign in again.
 
 #### 3.4.2 Where the encryption key lives
 
@@ -192,9 +192,8 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 ## 5. Open Findings From This Revision
 
 1. **Admin challenge and cache-purge replay** (sections 3.3 and 3.6). Signed events are accepted repeatedly inside the 120-second window. Fix: store used event IDs or nonces for the window in a shared store, and reject repeats.
-2. **Bunker URI in plain text** (section 3.4.1). `loginWithBunker` and `loginWithNip46Signer` write the bunker URI to `localStorage` without encryption. A bunker URI can carry a `secret` parameter (`Nip46Signer.createFromBunkerInput` in `src/lib/nostr/signer/nip46.ts`). Fix: store it with `EncryptedSecretStorage`, as the NWC connection already is.
-3. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
-4. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
+2. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
+3. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
 
 ---
 
@@ -202,4 +201,4 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 
 The core cryptographic checks hold: relay events are verified on a clean copy, the admin signature and its time window are checked, and the private key and wallet secret are encrypted in browser storage with a non-extractable key. The encryption protects stored values against tampering and against inspection of the storage contents. It does not protect against script that runs on the page, against someone with access to the browser profile, or against memory inspection.
 
-The open findings in section 5 are real and not yet fixed. This report no longer states that no high or critical issues remain.
+The bunker URI is now encrypted like the other secrets. The open findings in section 5 are real and not yet fixed. This report no longer states that no high or critical issues remain.
