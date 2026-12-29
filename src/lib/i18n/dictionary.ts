@@ -528,6 +528,33 @@ export interface Dictionary {
     save: string;
     copied: string;
   };
+  validation: {
+    url: string;
+    nip05: string;
+    lightningAddress: string;
+    eventTitleMin: string;
+    eventTitleMax: string;
+    eventSlugMin: string;
+    eventSlugMax: string;
+    eventSlugFormat: string;
+    eventSummaryMin: string;
+    eventSummaryMax: string;
+    descriptionMax: string;
+    locationMax: string;
+    orgNameMin: string;
+    orgNameMax: string;
+    orgNameFormat: string;
+    displayNameMax: string;
+    aboutMax: string;
+    fileNameRequired: string;
+    fileSizePositive: string;
+    fileSizeMax: string;
+    mimeTypeImage: string;
+    widthPositiveInt: string;
+    heightPositiveInt: string;
+    sha256Invalid: string;
+    photoSummaryMax: string;
+  };
   blossom: {
     serverLabel: string;
     recommendedServers: string;

@@ -19,7 +19,7 @@ import {
 import { finalizeEvent } from 'nostr-tools/pure';
 import { generateNostrKeypair, type NostrKeypair } from '@/lib/nostr/keys';
 import { createProfileEventTemplate } from '@/lib/nostr/schemas/profile';
-import { OrganizationFormSchema } from '@/lib/nostr/schemas/forms';
+import { createOrganizationFormSchema } from '@/lib/nostr/schemas/forms';
 import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS } from '@/lib/nostr/config';
 import type { NostrEvent } from '@/lib/nostr/types';
@@ -70,7 +70,9 @@ export function OrganizationCreator() {
     setBroadcastResults(null);
     setPublishedEvent(null);
 
-    const validationResult = OrganizationFormSchema.safeParse({
+    const validationResult = createOrganizationFormSchema(
+      t.validation,
+    ).safeParse({
       name,
       displayName,
       about,

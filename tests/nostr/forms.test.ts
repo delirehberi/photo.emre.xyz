@@ -1,9 +1,18 @@
 import { describe, it, expect } from 'vitest';
+import { trDictionary } from '../../src/lib/i18n/tr';
 import {
-  EventAlbumFormSchema,
-  OrganizationFormSchema,
-  PhotoUploadSchema,
+  createEventAlbumFormSchema,
+  createOrganizationFormSchema,
+  createPhotoUploadSchema,
 } from '../../src/lib/nostr/schemas/forms';
+
+const EventAlbumFormSchema = createEventAlbumFormSchema(
+  trDictionary.validation,
+);
+const OrganizationFormSchema = createOrganizationFormSchema(
+  trDictionary.validation,
+);
+const PhotoUploadSchema = createPhotoUploadSchema(trDictionary.validation);
 
 describe('Zod Form Validation Schemas', () => {
   describe('EventAlbumFormSchema', () => {

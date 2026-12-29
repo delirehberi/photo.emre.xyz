@@ -38,8 +38,8 @@ import {
 } from '@/lib/nostr/schemas/calendar';
 import { publishPhotoBatch } from '@/lib/nostr/publish-photos';
 import {
-  EventAlbumFormSchema,
-  PhotoUploadSchema,
+  createEventAlbumFormSchema,
+  createPhotoUploadSchema,
 } from '@/lib/nostr/schemas/forms';
 import { getSharedRelayPool } from '@/lib/nostr/pool';
 import { DEFAULT_RELAYS, NOSTR_KINDS } from '@/lib/nostr/config';
@@ -427,7 +427,9 @@ export function EventAlbumCreator() {
       `event-${Date.now().toString(36)}`;
 
     if (!publishedEvent) {
-      const validationResult = EventAlbumFormSchema.safeParse({
+      const validationResult = createEventAlbumFormSchema(
+        t.validation,
+      ).safeParse({
         title,
         dTag: effectiveDTag,
         summary: summary.trim() || title.trim(),
@@ -529,7 +531,9 @@ export function EventAlbumCreator() {
         for (let i = 0; i < pendingPhotos.length; i++) {
           const item = pendingPhotos[i];
 
-          const photoValidation = PhotoUploadSchema.safeParse({
+          const photoValidation = createPhotoUploadSchema(
+            t.validation,
+          ).safeParse({
             fileName: item.name,
             fileSize: item.size,
             mimeType: item.file.type || 'image/jpeg',

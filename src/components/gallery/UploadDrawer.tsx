@@ -25,7 +25,7 @@ import { BlossomClient } from '@/lib/blossom/client';
 import { calculateBlobSha256 } from '@/lib/blossom/hasher';
 import { extractImageDimensions } from '@/lib/media/dimensions';
 import { extractExifFromBlob } from '@/lib/media/exif';
-import { PhotoUploadSchema } from '@/lib/nostr/schemas/forms';
+import { createPhotoUploadSchema } from '@/lib/nostr/schemas/forms';
 import { publishPhotoBatch } from '@/lib/nostr/publish-photos';
 import { DEFAULT_RELAYS } from '@/lib/nostr/config';
 import { BlossomServerSelector } from '@/components/blossom/BlossomServerSelector';
@@ -249,7 +249,7 @@ export function UploadDrawer({
       for (const item of queue) {
         if (item.status === 'completed') continue;
 
-        const validation = PhotoUploadSchema.safeParse({
+        const validation = createPhotoUploadSchema(t.validation).safeParse({
           fileName: item.fileName,
           fileSize: item.fileSize,
           mimeType: item.file.type || 'image/jpeg',
@@ -260,7 +260,7 @@ export function UploadDrawer({
         if (!validation.success) {
           const msg =
             validation.error.issues[0]?.message ||
-            'Fotoğraf doğrulaması başarısız oldu.';
+            t.eventCreator.photoValidationFailed;
           setQueue((prev) =>
             prev.map((q) =>
               q.id === item.id ? { ...q, status: 'error', error: msg } : q,

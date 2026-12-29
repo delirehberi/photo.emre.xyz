@@ -6,132 +6,171 @@
  * - Event Album Creation (Kind 31922)
  * - Organization Profile Creation (Kind 0)
  * - Photo Upload Metadata (Kind 1063)
+ *
+ * Schemas are built per locale: every message comes from the i18n dictionary's
+ * `validation` section, so callers pass `t.validation` of the active locale.
  */
 
 import { z } from 'zod';
+import type { Dictionary } from '@/lib/i18n/dictionary';
 
-const urlOrEmpty = z
-  .string()
-  .trim()
-  .refine((val) => !val || /^https?:\/\/.+/i.test(val), {
-    message: 'Geçerli bir web adresi (https://...) giriniz.',
-  });
+export type ValidationMessages = Dictionary['validation'];
 
-const nip05OrEmpty = z
-  .string()
-  .trim()
-  .refine((val) => !val || /^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i.test(val), {
-    message: 'Geçerli bir NIP-05 kimliği (ad@alanadi.com) giriniz.',
-  });
+const EVENT_TITLE_MIN = 3;
+const EVENT_TITLE_MAX = 120;
+const EVENT_SLUG_MIN = 2;
+const EVENT_SLUG_MAX = 64;
+const EVENT_SUMMARY_MIN = 5;
+const EVENT_SUMMARY_MAX = 500;
+const DESCRIPTION_MAX = 3000;
+const LOCATION_MAX = 150;
+const ORG_NAME_MIN = 2;
+const ORG_NAME_MAX = 60;
+const DISPLAY_NAME_MAX = 100;
+const ABOUT_MAX = 2000;
+const PHOTO_SUMMARY_MAX = 500;
+const MAX_FILE_SIZE_MB = 100;
+const BYTES_PER_MB = 1024 * 1024;
 
-const lud16OrEmpty = z
-  .string()
-  .trim()
-  .refine((val) => !val || /^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i.test(val), {
-    message: 'Geçerli bir Lightning adresi (kullanici@alanadi.com) giriniz.',
-  });
+/** Fills `{min}` / `{max}` placeholders of a dictionary message. */
+function fill(
+  template: string,
+  values: { min?: number; max?: number },
+): string {
+  return template
+    .replace('{min}', String(values.min ?? ''))
+    .replace('{max}', String(values.max ?? ''));
+}
+
+function emailLikeOrEmpty(message: string) {
+  return z
+    .string()
+    .trim()
+    .refine((val) => !val || /^[\w.-]+@[\w.-]+\.[a-z]{2,}$/i.test(val), {
+      message,
+    });
+}
 
 /**
  * Validation schema for Event Album Creation Form
  */
-export const EventAlbumFormSchema = z.object({
-  title: z
+export function createEventAlbumFormSchema(m: ValidationMessages) {
+  const urlOrEmpty = z
     .string()
     .trim()
-    .min(3, 'Etkinlik başlığı en az 3 karakter olmalıdır.')
-    .max(120, 'Etkinlik başlığı en fazla 120 karakter olabilir.'),
-  dTag: z
-    .string()
-    .trim()
-    .min(2, 'Etkinlik kodu (slug) en az 2 karakter olmalıdır.')
-    .max(64, 'Etkinlik kodu en fazla 64 karakter olabilir.')
-    .regex(
-      /^[a-z0-9-]+$/,
-      'Etkinlik kodu yalnızca küçük harf, rakam ve tire (-) içerebilir.',
-    ),
-  summary: z
-    .string()
-    .trim()
-    .min(5, 'Etkinlik özeti en az 5 karakter olmalıdır.')
-    .max(500, 'Etkinlik özeti en fazla 500 karakter olabilir.'),
-  description: z.string().trim().max(3000, 'Açıklama çok uzun.').optional(),
-  location: z.string().trim().max(150, 'Konum çok uzun.').optional(),
-  coverImage: urlOrEmpty.optional(),
-  startDateStr: z.string().trim().optional(),
-  endDateStr: z.string().trim().optional(),
-  tags: z.string().trim().optional(),
-});
+    .refine((val) => !val || /^https?:\/\/.+/i.test(val), {
+      message: m.url,
+    });
 
-export type EventAlbumFormValues = z.infer<typeof EventAlbumFormSchema>;
+  return z.object({
+    title: z
+      .string()
+      .trim()
+      .min(EVENT_TITLE_MIN, fill(m.eventTitleMin, { min: EVENT_TITLE_MIN }))
+      .max(EVENT_TITLE_MAX, fill(m.eventTitleMax, { max: EVENT_TITLE_MAX })),
+    dTag: z
+      .string()
+      .trim()
+      .min(EVENT_SLUG_MIN, fill(m.eventSlugMin, { min: EVENT_SLUG_MIN }))
+      .max(EVENT_SLUG_MAX, fill(m.eventSlugMax, { max: EVENT_SLUG_MAX }))
+      .regex(/^[a-z0-9-]+$/, m.eventSlugFormat),
+    summary: z
+      .string()
+      .trim()
+      .min(
+        EVENT_SUMMARY_MIN,
+        fill(m.eventSummaryMin, { min: EVENT_SUMMARY_MIN }),
+      )
+      .max(
+        EVENT_SUMMARY_MAX,
+        fill(m.eventSummaryMax, { max: EVENT_SUMMARY_MAX }),
+      ),
+    description: z
+      .string()
+      .trim()
+      .max(DESCRIPTION_MAX, m.descriptionMax)
+      .optional(),
+    location: z.string().trim().max(LOCATION_MAX, m.locationMax).optional(),
+    coverImage: urlOrEmpty.optional(),
+    startDateStr: z.string().trim().optional(),
+    endDateStr: z.string().trim().optional(),
+    tags: z.string().trim().optional(),
+  });
+}
+
+export type EventAlbumFormValues = z.infer<
+  ReturnType<typeof createEventAlbumFormSchema>
+>;
 
 /**
  * Validation schema for Organization Profile Creation Form
  */
-export const OrganizationFormSchema = z.object({
-  name: z
+export function createOrganizationFormSchema(m: ValidationMessages) {
+  const urlOrEmpty = z
     .string()
     .trim()
-    .min(2, 'Organizasyon adı en az 2 karakter olmalıdır.')
-    .max(60, 'Organizasyon adı en fazla 60 karakter olabilir.')
-    .regex(
-      /^[a-z0-9_-]+$/i,
-      'Organizasyon teknik adı yalnızca harf, rakam, tire ve alt çizgi içerebilir.',
-    ),
-  displayName: z
-    .string()
-    .trim()
-    .max(100, 'Görünen ad en fazla 100 karakter olabilir.')
-    .optional(),
-  about: z
-    .string()
-    .trim()
-    .max(2000, 'Açıklama en fazla 2000 karakter olabilir.')
-    .optional(),
-  picture: urlOrEmpty.optional(),
-  banner: urlOrEmpty.optional(),
-  website: urlOrEmpty.optional(),
-  nip05: nip05OrEmpty.optional(),
-  lud16: lud16OrEmpty.optional(),
-});
+    .refine((val) => !val || /^https?:\/\/.+/i.test(val), {
+      message: m.url,
+    });
 
-export type OrganizationFormValues = z.infer<typeof OrganizationFormSchema>;
+  return z.object({
+    name: z
+      .string()
+      .trim()
+      .min(ORG_NAME_MIN, fill(m.orgNameMin, { min: ORG_NAME_MIN }))
+      .max(ORG_NAME_MAX, fill(m.orgNameMax, { max: ORG_NAME_MAX }))
+      .regex(/^[a-z0-9_-]+$/i, m.orgNameFormat),
+    displayName: z
+      .string()
+      .trim()
+      .max(DISPLAY_NAME_MAX, fill(m.displayNameMax, { max: DISPLAY_NAME_MAX }))
+      .optional(),
+    about: z
+      .string()
+      .trim()
+      .max(ABOUT_MAX, fill(m.aboutMax, { max: ABOUT_MAX }))
+      .optional(),
+    picture: urlOrEmpty.optional(),
+    banner: urlOrEmpty.optional(),
+    website: urlOrEmpty.optional(),
+    nip05: emailLikeOrEmpty(m.nip05).optional(),
+    lud16: emailLikeOrEmpty(m.lightningAddress).optional(),
+  });
+}
+
+export type OrganizationFormValues = z.infer<
+  ReturnType<typeof createOrganizationFormSchema>
+>;
 
 /**
  * Validation schema for Photo Upload Metadata
  */
-export const PhotoUploadSchema = z.object({
-  fileName: z.string().min(1, 'Dosya adı boş olamaz.'),
-  fileSize: z
-    .number()
-    .positive('Dosya boyutu sıfırdan büyük olmalıdır.')
-    .max(100 * 1024 * 1024, 'Dosya boyutu 100 MB sınırını aşamaz.'),
-  mimeType: z
-    .string()
-    .refine(
-      (m) => m.startsWith('image/'),
-      'Sadece resim dosyaları yüklenebilir.',
-    ),
-  dimensions: z.object({
-    width: z
+export function createPhotoUploadSchema(m: ValidationMessages) {
+  return z.object({
+    fileName: z.string().min(1, m.fileNameRequired),
+    fileSize: z
       .number()
-      .int()
-      .positive('Genişlik pozitif bir tam sayı olmalıdır.'),
-    height: z
-      .number()
-      .int()
-      .positive('Yükseklik pozitif bir tam sayı olmalıdır.'),
-  }),
-  sha256: z
-    .string()
-    .regex(
-      /^[a-f0-9]{64}$/i,
-      'Geçerli bir 64 karakterli SHA-256 özeti gereklidir.',
-    ),
-  summary: z
-    .string()
-    .trim()
-    .max(500, 'Fotoğraf açıklaması çok uzun.')
-    .optional(),
-});
+      .positive(m.fileSizePositive)
+      .max(
+        MAX_FILE_SIZE_MB * BYTES_PER_MB,
+        fill(m.fileSizeMax, { max: MAX_FILE_SIZE_MB }),
+      ),
+    mimeType: z
+      .string()
+      .refine((mime) => mime.startsWith('image/'), m.mimeTypeImage),
+    dimensions: z.object({
+      width: z.number().int().positive(m.widthPositiveInt),
+      height: z.number().int().positive(m.heightPositiveInt),
+    }),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/i, m.sha256Invalid),
+    summary: z
+      .string()
+      .trim()
+      .max(PHOTO_SUMMARY_MAX, m.photoSummaryMax)
+      .optional(),
+  });
+}
 
-export type PhotoUploadValues = z.infer<typeof PhotoUploadSchema>;
+export type PhotoUploadValues = z.infer<
+  ReturnType<typeof createPhotoUploadSchema>
+>;
