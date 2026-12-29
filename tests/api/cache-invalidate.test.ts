@@ -5,6 +5,11 @@ import { POST } from '../../src/pages/api/cache/invalidate';
 import { generateNostrKeypair } from '../../src/lib/nostr/keys';
 import { getSharedEdgeCache } from '../../src/lib/cache/edge-cache';
 import { ADMIN_CHALLENGE_TIMEOUT_SECONDS } from '../../src/lib/nostr/config';
+import {
+  createFailingReplayDatabase,
+  createSqliteReplayDatabase,
+  localsWithReplayDatabase,
+} from '../support/replay-database';
 
 const adminKeypair = generateNostrKeypair();
 
@@ -43,22 +48,28 @@ function signAuthEvent(
   );
 }
 
-function buildContext(payload: Record<string, unknown>): APIContext {
+function buildContext(
+  payload: Record<string, unknown>,
+  locals: unknown = localsWithReplayDatabase(replayDatabase),
+): APIContext {
   return {
     request: new Request(INVALIDATE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-    locals: {},
+    locals,
   } as unknown as APIContext;
 }
+
+let replayDatabase = createSqliteReplayDatabase();
 
 describe('POST /api/cache/invalidate', () => {
   const edgeCache = getSharedEdgeCache();
 
   beforeEach(() => {
     edgeCache.clearMemory();
+    replayDatabase = createSqliteReplayDatabase();
   });
 
   it('returns 400 when request body is not valid JSON', async () => {
@@ -263,5 +274,119 @@ describe('POST /api/cache/invalidate', () => {
     );
     expect(response.status).toBe(200);
     expect(await edgeCache.match(someAlbumUrl)).toBeNull();
+  });
+  describe('replay protection', () => {
+    it('accepts a valid event the first time and rejects the same event the second time', async () => {
+      const keypair = generateNostrKeypair();
+      const payload = {
+        coordinate: `31922:${keypair.pubkey}:replay-album`,
+        authEvent: signAuthEvent(keypair),
+      };
+
+      const first = await POST(buildContext(payload));
+      const second = await POST(buildContext(payload));
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(401);
+      const data = await second.json();
+      expect(data.error).toContain('already used');
+    });
+
+    it('rejects the same event replayed through the Authorization header', async () => {
+      const keypair = generateNostrKeypair();
+      const event = signAuthEvent(keypair);
+      const header = `Nostr ${btoa(JSON.stringify(event))}`;
+      const send = () =>
+        POST({
+          request: new Request(INVALIDATE_URL, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: header,
+            },
+            body: JSON.stringify({
+              coordinate: `31922:${keypair.pubkey}:replay-album`,
+            }),
+          }),
+          locals: localsWithReplayDatabase(replayDatabase),
+        } as unknown as APIContext);
+
+      expect((await send()).status).toBe(200);
+      expect((await send()).status).toBe(401);
+    });
+
+    it('lets exactly one of two simultaneous requests with the same event purge', async () => {
+      const keypair = generateNostrKeypair();
+      const payload = {
+        coordinate: `31922:${keypair.pubkey}:replay-album`,
+        authEvent: signAuthEvent(keypair),
+      };
+
+      const responses = await Promise.all([
+        POST(buildContext(payload)),
+        POST(buildContext(payload)),
+      ]);
+
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 401,
+      ]);
+    });
+
+    it('does not burn the event when the request is not authorized', async () => {
+      const keypair = generateNostrKeypair();
+      const event = signAuthEvent(keypair);
+
+      const forbidden = await POST(
+        buildContext({
+          coordinate: `31922:${'a'.repeat(64)}:other`,
+          authEvent: event,
+        }),
+      );
+      const allowed = await POST(
+        buildContext({
+          coordinate: `31922:${keypair.pubkey}:mine`,
+          authEvent: event,
+        }),
+      );
+
+      expect(forbidden.status).toBe(403);
+      expect(allowed.status).toBe(200);
+    });
+
+    it('refuses with 503 and purges nothing when the replay store fails', async () => {
+      const keypair = generateNostrKeypair();
+      const albumUrl = `${ORIGIN}/album/replay-album`;
+      await edgeCache.put(albumUrl, new Response('Album', { status: 200 }));
+
+      const response = await POST(
+        buildContext(
+          {
+            coordinate: `31922:${keypair.pubkey}:replay-album`,
+            authEvent: signAuthEvent(keypair),
+          },
+          localsWithReplayDatabase(createFailingReplayDatabase()),
+        ),
+      );
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Retry-After')).toBe('30');
+      expect(await edgeCache.match(albumUrl)).not.toBeNull();
+    });
+
+    it('refuses with 503 when the REPLAY_DB binding is missing', async () => {
+      const keypair = generateNostrKeypair();
+
+      const response = await POST(
+        buildContext(
+          {
+            coordinate: `31922:${keypair.pubkey}:replay-album`,
+            authEvent: signAuthEvent(keypair),
+          },
+          {},
+        ),
+      );
+
+      expect(response.status).toBe(503);
+    });
   });
 });

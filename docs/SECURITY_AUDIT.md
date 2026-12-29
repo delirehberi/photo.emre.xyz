@@ -1,7 +1,7 @@
 # Security & Cryptography Audit Report: photo.emre.xyz
 
 > **Audit Date**: 2026-09-06  
-> **Revised**: 2026-12-25 (PHO-28), every claim checked against the code and tests named below  
+> **Revised**: 2026-12-25 (PHO-28), every claim checked against the code and tests named below. Replay protection added in PHO-41.  
 > **Scope**: Nostr Protocol Engine, Blossom Media Pipeline, Cloudflare Edge Caching, Authentication Gateways, and SSR Hydration Islands.  
 > **Target**: `photo.emre.xyz` (v0.1.0 for the original audit, v1.0.0 for this revision)
 
@@ -15,7 +15,7 @@ Status key used in this report:
 
 ## 1. Executive Summary
 
-`photo.emre.xyz` has no application database. `wrangler.jsonc` declares no D1, KV, R2 or Durable Object binding. Content lives on Nostr relays and Blossom servers, so SQL injection and database credential theft are not part of the attack surface.
+`photo.emre.xyz` has no application database for content. Content lives on Nostr relays and Blossom servers. The only binding in `wrangler.jsonc` is `REPLAY_DB`, a Cloudflare D1 database that holds used event IDs for replay protection (section 3.3). It stores no user content and no secrets. Its two SQL statements use bound parameters, so SQL injection is not part of the attack surface.
 
 The primary security surfaces audited are:
 
@@ -26,7 +26,7 @@ The primary security surfaces audited are:
 5. Edge caching and response headers (`src/middleware.ts`, `src/lib/security/headers.ts`)
 6. Blossom NIP-98 authorization (`src/lib/blossom/auth.ts`)
 
-Two weaknesses are open: signed admin and cache-purge events can be replayed inside their time window, and the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources. One check is also outstanding: the policy that Astro sends in a production build. Section 5 lists all three. The remote signer (bunker) login URI was stored in plain text and is now encrypted (section 3.4.1).
+One weakness is open: the Content Security Policy still allows `'unsafe-inline'` styles and `https:` sources. One check is also outstanding: the policy that Astro sends in a production build. Section 5 lists both. The remote signer (bunker) login URI was stored in plain text and is now encrypted (section 3.4.1). Signed admin and cache-purge events can no longer be replayed: used event IDs are stored in D1 (section 3.3).
 
 ---
 
@@ -36,11 +36,11 @@ Two weaknesses are open: signed admin and cache-purge events can be replayed ins
 | :--- | :--- | :--- | :--- | :--- |
 | **Forged Nostr Events** | Critical | Malicious relays or MITM injectors spoofing Kind 0, 31922, or 1063 events. | Schnorr signature check on a clean copy of each event (`toCleanEvent` and `isVerifiedEvent` in `src/lib/nostr/pool.ts`). Failing events are dropped. Tests: `tests/nostr/pool.test.ts`. | **Verified** (section 3.1) |
 | **XSS via User Content** | High | Malicious HTML or JavaScript in album titles, summaries, profile names, or EXIF metadata. | Tag stripping and HTML escaping in `src/lib/nostr/sanitizer.ts`, URL scheme allow-list in `sanitizeUrl`. Two raw-HTML sinks exist: a locally generated QR code, and a JSON-LD data block that `serializeJsonLd` escapes. | **Partial** (section 3.5) |
-| **Admin Signature Replay Attack** | High | Re-sending a valid admin authorization event to `/api/admin/verify` or `/api/cache/invalidate`. | Signature, kind, URL, method and challenge checks, plus a timestamp window of 120 seconds (`ADMIN_CHALLENGE_TIMEOUT_SECONDS`). The server stores no used nonces, so a replay inside the window is accepted. | **Partial** (section 3.3) |
+| **Admin Signature Replay Attack** | High | Re-sending a valid admin authorization event to `/api/admin/verify` or `/api/cache/invalidate`. | Signature, kind, URL, method and challenge checks, plus a timestamp window of 120 seconds (`ADMIN_CHALLENGE_TIMEOUT_SECONDS`). Each accepted event ID is recorded in D1 and a second use is rejected, also when two requests arrive at once. | **Verified** (section 3.3) |
 | **Private Key (`nsec`) Exposure** | Critical | Memory leaks, accidental logging, or cleartext retention of keys. | Keys are encrypted at rest in browser storage (section 3.4). The reveal modal masks the key by default. | **Partial** (section 3.4, section 3.4.4) |
 | **Clickjacking & MIME Confusion** | Medium | Embedding gallery pages in frames, or MIME sniffing. | `X-Frame-Options: DENY`, `frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` in `SECURITY_HEADERS` (`src/lib/security/headers.ts`), set by `onRequest` in `src/middleware.ts`. | **Verified** (section 4) |
 | **Relay Query DoS & Edge Exhaustion** | Medium | Repeated requests overloading upstream relays or Worker execution limits. | Cloudflare edge cache for public SSR routes and read-only endpoints, with `s-maxage=60, stale-while-revalidate=300` (`DEFAULT_CACHE_CONFIG` in `src/lib/cache/edge-cache.ts`). | **Verified** (section 4.1) |
-| **Unauthorized Cache Purge** | Medium | Malicious actors purging edge caches to degrade performance. | `/api/cache/invalidate` verifies a signed NIP-98 event, allows admins to purge anything, and allows other users to purge only coordinates under their own pubkey (`src/pages/api/cache/invalidate.ts`). The replay limit in section 3.3 applies here too. | **Partial** (section 3.6) |
+| **Unauthorized Cache Purge** | Medium | Malicious actors purging edge caches to degrade performance. | `/api/cache/invalidate` verifies a signed NIP-98 event, allows admins to purge anything, and allows other users to purge only coordinates under their own pubkey (`src/pages/api/cache/invalidate.ts`). The same event ID can be used once (section 3.3). | **Verified** (section 3.6) |
 
 ---
 
@@ -66,9 +66,12 @@ Two weaknesses are open: signed admin and cache-purge events can be replayed ins
 - **Review**:
   1. Challenge: 16 random bytes from `crypto.getRandomValues`, prefixed with a timestamp (`createAdminChallenge`).
   2. Verification (`verifyAdminChallenge`): the event must be a kind 27235 NIP-98 event, its signature must verify on a clean copy, its signer must equal `ADMIN_PUBKEY`, its `u` tag must match the verify URL, its `method` tag must be `POST`, its `created_at` must be within 120 seconds of the server clock, and its `challenge` tag must equal the challenge string sent in the request body.
-  3. **Limit**: the server keeps no record of issued or used nonces. `verifyAdminChallenge` accepts any challenge string the client sends, and nothing marks an event as used. A signed event captured in transit can therefore be sent again and accepted at any point inside the 120-second window. The window limits how long a captured event stays useful. It does not prevent replay.
-- **Tests**: `tests/api/admin-verify.test.ts`: "GET returns a fresh challenge with timestamp and expiration" and "POST returns 401 when signed challenge does not match ADMIN_PUBKEY". `tests/security/security-audit.test.ts`: "rejects challenges with expired timestamps beyond allowable clock drift" and "rejects challenges with mismatched nonce". No test covers replay of a valid event.
-- **Finding**: **Partial**. The signature, key, URL, method and time checks hold. The original claim that nonces prevent replay was **Corrected**. See section 5.
+  3. Replay protection (`src/lib/security/replay-store.ts`, PHO-41): after the checks above pass, the route records the event ID with `claimEventId` and rejects the event with `401` if the ID is already stored. The record is one atomic `INSERT ... ON CONFLICT` statement on D1, which has a single primary, so two simultaneous requests with the same event cannot both be claimed, on one instance or on several. The ID is kept until one second after the last moment the event could pass the time check (`created_at` plus 120 seconds). Expired rows are deleted on each claim, and an expired row never blocks a new claim.
+  4. **Store unavailable**: if the D1 binding is missing or a query fails, the route returns `503` with `Retry-After: 30` and does not verify or purge. The routes fail closed, because accepting events without the record would reopen replay. The cost is that admin sign-in checks and cache purges wait until D1 is back. Cached pages and browsing are unaffected. The failure is written to the server log.
+  5. **Limits**: the server still issues no challenges. `verifyAdminChallenge` accepts any challenge string the client sends, and the replay record is what makes an event single-use. `/api/cache/invalidate` records the ID only after authentication and authorization pass, so an event that gets a `400` or `403` is not consumed.
+- **Setup**: create the D1 database and apply `migrations/0001_used_events.sql`, as in `docs/SELF_HOSTING.md` Step 3.3.
+- **Tests**: `tests/api/admin-verify.test.ts`: "GET returns a fresh challenge with timestamp and expiration" and "POST returns 401 when signed challenge does not match ADMIN_PUBKEY". `tests/security/security-audit.test.ts`: "rejects challenges with expired timestamps beyond allowable clock drift" and "rejects challenges with mismatched nonce". `tests/api/admin-verify.test.ts` (replay protection): accepts a valid event once and rejects it afterwards, lets exactly one of two simultaneous requests pass, does not record an event that failed verification, and returns `503` when the store fails or the binding is missing. `src/lib/security/replay-store.test.ts`: single claim, ten simultaneous claims yield one winner, rejection on the last accepted second, deletion of expired rows, and `ReplayStoreUnavailableError` on failure. These tests run the real migration and SQL on SQLite. They do not exercise D1 itself, and the single-threaded SQLite driver serializes the simultaneous calls, so atomicity across Cloudflare instances rests on D1's single-writer design.
+- **Finding**: **Verified**. The signature, key, URL, method, time and single-use checks hold. The original claim that nonces prevent replay was **Corrected** on 2026-12-25 and is now true through the replay store.
 
 ### 3.4 Key and Wallet Secret Storage
 
@@ -127,9 +130,9 @@ The reveal modal is a separate path. `KeypairRevealModal` (`src/components/auth/
 
 - **Implementation**: `src/pages/api/cache/invalidate.ts`.
 - **Review**: the request must carry a NIP-98 event (kind 27235). The event is verified on a clean copy, and its `created_at` must be within `ADMIN_CHALLENGE_TIMEOUT_SECONDS` of the server clock. Admins may purge any coordinate, slug or path. Other signers may purge only a coordinate whose pubkey matches their own, and may not send raw paths or slugs.
-- **Limit**: as with the admin challenge, there is no nonce store, so a captured event can be replayed inside the 120-second window. The effect of a replay is a repeated purge of the same cache entries.
-- **Tests**: `tests/api/cache-invalidate.test.ts`: "returns 401 when the authorization event is outside the drift window", "returns 403 when non-admin user attempts to invalidate another pubkeys coordinate", "returns 403 when a non-admin purges by slug", and "returns 200 and purges only the album and listing entries when the owner invalidates their own coordinate".
-- **Finding**: **Partial** (replay as in section 3.3).
+- **Replay**: after authorization passes, the event ID is recorded as in section 3.3, and a second use gets `401`. If the store is unavailable the route returns `503` and purges nothing.
+- **Tests**: `tests/api/cache-invalidate.test.ts`: "returns 401 when the authorization event is outside the drift window", "returns 403 when non-admin user attempts to invalidate another pubkeys coordinate", "returns 403 when a non-admin purges by slug", "returns 200 and purges only the album and listing entries when the owner invalidates their own coordinate", and the "replay protection" group: second use rejected (body and header), one of two simultaneous requests wins, an unauthorized request does not consume the event, and `503` with nothing purged when the store fails or is not bound.
+- **Finding**: **Verified**.
 
 ### 3.7 Zap Receipts and Photo Tips
 
@@ -191,9 +194,10 @@ Astro decides which policy reaches the browser for each HTML response. This revi
 
 ## 5. Open Findings From This Revision
 
-1. **Admin challenge and cache-purge replay** (sections 3.3 and 3.6). Signed events are accepted repeatedly inside the 120-second window. Fix: store used event IDs or nonces for the window in a shared store, and reject repeats.
-2. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
-3. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
+The replay finding from PHO-28 is closed by PHO-41 (section 3.3).
+
+1. **Weak CSP directives** (section 4.4). Fix: remove `'unsafe-inline'` from styles where Radix allows nonces or hashes, replace `https:` with explicit origins for relays, Blossom servers and the image CDN, and add `object-src 'none'`, `base-uri 'self'` and `form-action 'self'`.
+2. **Astro hash output not verified** (section 4.3). Fix: check the response headers of a production build once, and update this section with the result.
 
 ---
 

@@ -4,6 +4,15 @@
   "compatibility_date": "2025-02-14",
   "compatibility_flags": ["nodejs_compat"],
   "pages_build_output_dir": "./dist",
+  // Replay store for signed admin and cache-purge events (docs/SELF_HOSTING.md, Step 3.3).
+  "d1_databases": [
+    {
+      "binding": "REPLAY_DB",
+      "database_name": "photo-replay",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
   "vars": {
     "PUBLIC_ADMIN_PUBKEY": "46f3c7bb33cc3019049b76dc89dbb96e34c247bdda68b6ad8632682793ff8a1a",
     "BLOSSOM_SERVER_URL": "https://media.emre.xyz",

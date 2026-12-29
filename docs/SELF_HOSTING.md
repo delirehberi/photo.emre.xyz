@@ -154,7 +154,23 @@ Two values in older examples have no effect and can be removed: `BLOSSOM_SERVER_
 
 `wrangler.jsonc` also sets the Pages project `name`. If you change it, change `--project-name` in the `deploy` target of the `Makefile` too.
 
-### Step 3.3: Build the Application
+### Step 3.3: Create the Replay Store (D1)
+
+`/api/admin/verify` and `/api/cache/invalidate` record each signed event ID they accept in a small Cloudflare D1 database, and refuse the same event a second time. The table holds only the event ID and the time it stops being useful, and rows older than that are deleted on the next request. Without this database both endpoints answer `503` and never verify or purge anything (they fail closed).
+
+```bash
+# Create the database, then copy the printed database_id into wrangler.jsonc
+npx wrangler d1 create photo-replay
+
+# Create the used_events table (from migrations/0001_used_events.sql)
+npx wrangler d1 migrations apply photo-replay --remote
+```
+
+In `wrangler.jsonc`, replace `REPLACE_WITH_D1_DATABASE_ID` under `d1_databases` with that ID. Keep the binding name `REPLAY_DB`. For local development, run `npx wrangler d1 migrations apply photo-replay --local` and start the app through `make preview`, which serves the build with the local database. `make dev` has no D1 binding, so the two endpoints answer `503` there.
+
+If the database is down or the binding is missing, both endpoints return `503` with `Retry-After: 30`. Admin sign-in checks and cache purges then wait until D1 is back. Cached pages and normal browsing are not affected.
+
+### Step 3.4: Build the Application
 
 Build the Astro SSR production bundle:
 
@@ -164,7 +180,7 @@ make build
 
 This compiles client-side hydration islands and generates the Cloudflare Pages serverless worker at `./dist/_worker.js`.
 
-### Step 3.4: Deploy to Cloudflare Pages
+### Step 3.5: Deploy to Cloudflare Pages
 
 Deploy using `make deploy` or `wrangler`:
 
@@ -174,7 +190,7 @@ make deploy
 # npx wrangler pages deploy ./dist --project-name=photo-emre-xyz
 ```
 
-### Step 3.5: Configure Custom Domain for the Gallery
+### Step 3.6: Configure Custom Domain for the Gallery
 
 1. In the Cloudflare Dashboard, go to **Workers & Pages** -> **photo-emre-xyz** -> **Custom domains**.
 2. Click **Set up a custom domain** (e.g. `photo.yourdomain.xyz`).
@@ -238,6 +254,7 @@ After deployment, verify that all systems operate correctly:
 - [ ] **Security Headers**: Inspect response headers for CSP, HSTS, `X-Content-Type-Options: nosniff`.
 - [ ] **Edge Caching**: Reload `/events` and confirm `X-Cache: HIT` on the second request.
 - [ ] **Nostr Login**: Authenticate with NIP-07 extension or NIP-46 Bunker.
+- [ ] **Replay Store**: Sign in at `/admin`, then send the same signed event to `/api/admin/verify` twice. The second request must return `401`.
 - [ ] **Admin Gate**: Sign into `/admin` with `PUBLIC_ADMIN_PUBKEY` and verify keypair creation.
 - [ ] **Blossom Upload**: Upload a test photo to your chosen Blossom server; confirm the SHA-256 hash and the Kind 20 broadcast.
 

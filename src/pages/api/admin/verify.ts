@@ -15,6 +15,11 @@ import {
   ADMIN_PUBKEY,
 } from '../../../lib/nostr/config';
 import type { NostrEvent } from '../../../lib/nostr/types';
+import {
+  claimEventId,
+  getReplayDatabase,
+  ReplayStoreUnavailableError,
+} from '../../../lib/security/replay-store';
 
 export const prerender = false;
 
@@ -35,7 +40,7 @@ export const GET: APIRoute = async () => {
 /**
  * POST: Cryptographically validates the caller's challenge signature against ADMIN_PUBKEY.
  */
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   const endpoint = new URL(request.url);
   const endpointUrl = `${endpoint.origin}${endpoint.pathname}`;
 
@@ -79,6 +84,40 @@ export const POST: APIRoute = async ({ request }) => {
       {
         status: 401,
         headers: { 'Content-Type': 'application/json' },
+      },
+    );
+  }
+
+  // The signature is valid, so the event ID is trustworthy. Record it so the
+  // same event cannot be used twice inside its time window.
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    const claim = await claimEventId(
+      getReplayDatabase(locals),
+      event.id,
+      event.created_at + ADMIN_CHALLENGE_TIMEOUT_SECONDS,
+      now,
+    );
+    if (claim === 'replayed') {
+      return new Response(
+        JSON.stringify({ error: 'Event already used', valid: false }),
+        {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof ReplayStoreUnavailableError)) throw error;
+    console.error('Admin verify refused: replay store unavailable', error);
+    return new Response(
+      JSON.stringify({
+        error: 'Replay protection unavailable, try again later',
+        valid: false,
+      }),
+      {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
       },
     );
   }

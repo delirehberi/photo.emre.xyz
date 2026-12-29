@@ -30,8 +30,12 @@
  *     for a non-admin is derived on the server from that coordinate alone.
  *   - A valid signer without permission receives 403.
  *
- * Responses: 200 success, 400 malformed body, 401 authentication failure,
- * 403 authenticated but not permitted.
+ * Replay protection (checked last, once the request is authorized): an event ID
+ * is accepted once. A second use inside the time window is rejected with 401.
+ * When the replay store is unavailable the request is refused with 503.
+ *
+ * Responses: 200 success, 400 malformed body, 401 authentication failure or
+ * replayed event, 403 authenticated but not permitted, 503 replay store down.
  */
 
 import type { APIRoute } from 'astro';
@@ -44,6 +48,11 @@ import {
   PHOTO_HASH_PATTERN,
 } from '../../../lib/cache/edge-cache';
 import type { NostrEvent } from '../../../lib/nostr/types';
+import {
+  claimEventId,
+  getReplayDatabase,
+  ReplayStoreUnavailableError,
+} from '../../../lib/security/replay-store';
 
 export const prerender = false;
 
@@ -113,7 +122,7 @@ function jsonResponse(
   });
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   let body: InvalidatePayload;
   try {
     body = await request.json();
@@ -240,7 +249,33 @@ export const POST: APIRoute = async ({ request }) => {
     }
   }
 
-  // 6. Execute edge cache invalidation
+  // 6. Replay protection: record the event ID before purging, so a second
+  // use of the same event is refused. Fails closed when the store is down.
+  try {
+    const claim = await claimEventId(
+      getReplayDatabase(locals),
+      cleanEvent.id,
+      authEvent.created_at + ADMIN_CHALLENGE_TIMEOUT_SECONDS,
+      now,
+    );
+    if (claim === 'replayed') {
+      return jsonResponse({ error: 'Authorization event already used' }, 401);
+    }
+  } catch (error) {
+    if (!(error instanceof ReplayStoreUnavailableError)) throw error;
+    console.error('Cache purge refused: replay store unavailable', error);
+    return new Response(
+      JSON.stringify({
+        error: 'Replay protection unavailable, try again later',
+      }),
+      {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
+      },
+    );
+  }
+
+  // 7. Execute edge cache invalidation
   const edgeCache = getSharedEdgeCache();
   const purged: string[] = [];
   const origin = new URL(request.url).origin;
