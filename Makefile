@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 NVM_RUN = source ~/.nvm/nvm.sh && nvm use
 
-.PHONY: all dev build preview deploy storybook build-storybook lint format check test clean version version-patch version-minor version-major help
+.PHONY: all dev build preview deploy db-migrate storybook build-storybook lint format check test clean version version-patch version-minor version-major help
 
 all: help
 
@@ -15,6 +15,7 @@ help:
 	@echo "  build           Build Astro project for Cloudflare Pages"
 	@echo "  preview         Preview Cloudflare Pages build locally with Wrangler"
 	@echo "  deploy          Deploy to Cloudflare Pages via Wrangler"
+	@echo "  db-migrate      Apply D1 migrations to the remote replay store"
 	@echo "  storybook       Launch Storybook component workbench"
 	@echo "  build-storybook Build static Storybook site"
 	@echo "  lint            Run ESLint and Prettier check"
@@ -38,6 +39,9 @@ preview:
 
 deploy: build
 	$(NVM_RUN) && npx wrangler pages deploy ./dist --project-name=photo-emre-xyz
+
+db-migrate:
+	$(NVM_RUN) && npx wrangler d1 migrations apply photo-replay --remote
 
 storybook:
 	mkdir -p .cache/home && $(NVM_RUN) && HOME=$$PWD/.cache/home npm run storybook

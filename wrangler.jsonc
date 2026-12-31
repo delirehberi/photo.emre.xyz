@@ -9,7 +9,7 @@
     {
       "binding": "REPLAY_DB",
       "database_name": "photo-replay",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "465fa8f7-f954-4c7a-abcf-ec494989dcfd",
       "migrations_dir": "migrations",
     },
   ],
